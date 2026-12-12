@@ -2,7 +2,7 @@
 
 `assets/viewer/index.html` is a single-file WebGL2 page with no dependencies. The maps and `config.json` live in the `maps/` folder next to it. The interface is English by default with a Chinese switch.
 
-Contents: files · which map drives what · settings · symptoms · automation hooks · changing the code
+Contents: files · which map drives what · settings · indoor scenes · symptoms · automation hooks · changing the code
 
 ## Files
 
@@ -61,7 +61,8 @@ Light
 
 Atmosphere
 - `wet` (Wetness): upward-facing surfaces turn smooth and reflect the emitters
-- `rain` (Rain), `fog` (Distance fog), `fogTint` (Fog color), `god` (Light shafts)
+- `rain` (Rain), `rainDepth` (Rain depth limit, 0.02 to 1): rain is drawn only on pixels farther than this depth. 1 is everywhere; a small value keeps it outside a window
+- `fog` (Distance fog), `fogTint` (Fog color), `god` (Light shafts)
 
 Sway
 - `swayAmp` (Amount), `swaySpd` (Speed)
@@ -74,8 +75,18 @@ Camera
 Scene and maps
 - `ambient` (Ambient): how bright the unlit areas are
 - `shadows` (Shadows), `normal` (Normal strength), `relief` (Relief: how much front-to-back distance the depth map stands for)
-- `glow` (Emission brightness), `emitLight` (Emitter light: how bright the lights made from the emission map are)
+- `metal` (Metalness, 0 to 1): scales the metallic map. Full metal has no diffuse color, so smooth metal can look black; 0.5 brings its color back
+- `glow` (Emission brightness), `emitLight` (Emitter light: how bright the lights made from the emission map are), `emitReach` (Emitter reach, 0.5 to 4): how far those lights carry. Each light's reach grows with the size of its blob in the emission map, so a lamp seen edge-on, a thin sliver, reaches very little
 - `depthColor` (Depth view, gray or color), `flipX`, `flipY` (Normal X, Normal Y)
+
+## Indoor scenes
+
+The defaults suit an outdoor or semi-outdoor picture. For a room:
+
+- Set `wet` to 0. Wetness puts a film of water and puddles on every upward-facing surface, including desks and floors.
+- Rain is layered by depth and falls in front of anything that is not very near, so it rains inside the room. Lower `rainDepth` until it only shows through the window. Read the depth map's gray level at the window glass and at the wall around it (0 to 1) and pick a value between them, often around 0.05 to 0.15.
+- Pixels with depth below about 0.07 are treated as sky: they take the ambient sky color and brighten with lightning. Write the depth prompt so the view through the window is almost black, or the window will not flash in a storm.
+- If a lamp glows but does not light the surface under it, raise `emitReach` before `emitLight`.
 
 ## Symptoms
 
@@ -89,6 +100,10 @@ Scene and maps
 | Dark or bright rims around objects | Maps are misaligned | Regenerate that map. As a stopgap lower `shadows` and `relief` |
 | Object edges stretch as the pointer moves | The depth map is wrong at the edges | Lower `parallax` (around 0.004 is barely visible) |
 | The fixtures light the whole picture too much | Emitter lights too strong | Lower `emitLight`; `glow` can stay |
+| A lamp glows but the surface next to it stays dark, even with `emitLight` at 3 | Its blob in the emission map is small, so its reach is short | Raise `emitReach` to 1.5 to 2.5 |
+| Polished metal looks black with one small highlight | Full metalness on a very smooth surface | Lower `metal` to about 0.5 |
+| It rains inside the room | Rain is drawn in front of everything that is not near | Lower `rainDepth` (see Indoor scenes) |
+| A desk or indoor floor looks wet | `wet` defaults to 0.1 | Set `wet` to 0 |
 | The whole image glows or washes out | The emission map is not black enough | Run the cleanup again with a higher `EMI_CUT` |
 | The light barely shows however it is set | The base level is too bright | Lower `exposure` and `ambient` |
 | The page is black | It was opened by double-click, or the browser has no WebGL2 | Open it through a static server; use Chrome or Safari |
@@ -98,7 +113,7 @@ Scene and maps
 Globals for scripts and browser tools:
 
 - `window.__loaded`: becomes an array once the maps have loaded
-- `__state()`: returns `{ W, H, HDR, flash, lights, loaded, light, P }`. `P` holds every current setting, `lights` the detected emitters
+- `__state()`: returns `{ W, H, HDR, flash, lights, loaded, light, P }`. `P` holds every current setting, `lights` the detected emitters. `W` and `H` are 0 until the first frame is drawn
 - `set(name, value)`: change one setting and refresh the panel
 - `window.__manual = true` (set before the page loads): stops the automatic render loop
 - `__tick(n, dt)`: advance n frames of dt seconds each. Screenshots and frame-by-frame recording rely on it for determinism

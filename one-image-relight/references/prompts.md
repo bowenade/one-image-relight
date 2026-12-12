@@ -1,8 +1,18 @@
 # Prompts for the seven maps
 
-Contents: shared opening · seven templates · worked example · acceptance and rescue · notes on switching models
+Contents: base image · shared opening · seven templates · when a mask will not come out · worked example · acceptance and rescue · notes on switching models
 
 Write the prompts in English whatever language the user speaks. Image models understand rendering terms such as albedo, normal map and roughness far more reliably in English.
+
+## Base image
+
+Only needed when the user has no image. Describe the scene, then add the constraints that make it relightable:
+
+```
+{the scene: place, subject, props, what is outside}. {light fixtures} are switched on and glow softly, but they do not cast a strong pool of light or hard shadows on nearby surfaces. Soft, even, low-contrast ambient light over the whole scene, every area readable, no deep black shadows, no blown highlights. Clear foreground, midground and background. Everything in sharp focus, no depth-of-field blur, no motion blur. Photorealistic, natural materials: {rough things}, {smooth things}, {a few metal things}. {aspect ratio, e.g. 16:9} landscape.
+```
+
+Ask for one image. The dark mood is added later in the viewer; a dark base image cannot be relit.
 
 ## Shared opening
 
@@ -78,6 +88,20 @@ Output a MOTION MASK pass: a black and white mask. Pure white for everything sof
 
 Paint the subject (a person, an animal) black. Letting it sway makes it wobble like jelly.
 
+## When a mask will not come out
+
+The three mask maps (metallic, emission, motion) ask the model for a mostly black frame, and some models cannot do it: part of the frame is a correct mask and the rest is the original photo, or the photo comes back untouched. Repeating the prompt with stronger wording gives the same failure. These models are usually reliable at editing the photo in place, so ask for that instead.
+
+**Metallic and motion: paint, then key.** Have the model paint the target objects a flat color the scene does not contain and leave everything else alone:
+
+```
+Edit the reference photo. Repaint ONLY these objects as flat, solid, pure magenta #FF00FF silhouettes with no shading, no highlights and no texture: {name each bare metal object | each soft thing that sways}. Every other pixel of the photo stays exactly as it is: same camera, same framing, same colors, nothing moved, nothing added, nothing removed.
+```
+
+Save the result under the usual name (`raw/metallic.png`, `raw/motion.png`) and run the cleanup with `MTL_MODE=key` or `MOT_MODE=key`. The script turns magenta into white and everything else into black.
+
+**Emission: take it from the base image.** If the fixtures are lit in the base image, no generation is needed. Run the cleanup with `EMISSION_MODE=base`, which keeps only the brightest pixels of the base. Other bright things (a white page, a highlight on metal, city lights outside) come along, so pass `EMI_KEEP` with one box per real fixture, as fractions of the picture: `EMI_KEEP="0.18,0.28,0.20,0.12 0.63,0.56,0.12,0.10"`. This costs nothing and is aligned with the base by construction.
+
 ## Worked example
 
 Base image: a glass greenhouse, an orange cat lying on a wooden table, string lights on the left wall, a paper lantern hanging from the ceiling, an oil lamp on a stool, a black steel-framed glass door in the back wall, woods outside.
@@ -100,21 +124,23 @@ This set took five regenerations: normal twice, albedo once, metallic once, emis
 | Albedo | No cast shadows or highlights, even brightness | Looks like an illustration, detail smoothed away | No regeneration. The cleanup script's default mix mode exists for this |
 | Albedo | Same | Shadows still there | Regenerate once. If still bad, use `ALBEDO_MODE=base` to take the base image as is |
 | Depth | Near white, far black, floor is a smooth gradient | Black and white inverted | No regeneration. Invert with ffmpeg `negate` |
-| Depth | Same | Carries surface patterns or lighting | Regenerate stressing "only distance". A depth estimation model (Depth Anything and similar) is also fine here |
+| Depth | Same | Carries surface patterns or lighting | Some soft shading inside an object is tolerable if the order is right. Check the order: read the gray level at a few points from near to far (front of the floor or table, objects on it, back wall, outside) and confirm it only goes down. Regenerate stressing "only distance" if the order is wrong or surface patterns show. A depth estimation model (Depth Anything and similar) is also fine here |
 | Normal | Left wall red-pink, right wall teal, up green, front blue-violet, spheres show the full gradient | Whole map mirrored left to right | No regeneration. Set "Normal X" to Flip in the viewer and write `flipX` into config.json |
 | Normal | Same | Partly right, partly reversed | Regenerate and state the color of every wall |
 | Normal | Same | Subject's face or pose redrawn | Regenerate once. Models mostly cannot fix this, so cover it by lowering normal strength to about 0.5 |
 | Roughness | Grayscale, glass and metal very dark, walls and cloth very light | Inverted | Invert |
-| Metallic | Almost all black, only metal white | Glass painted white, a patch of the photo left in | Regenerate naming what must be black. Small leftovers are removed by the `MTL_CUT` threshold |
+| Metallic | Almost all black, only metal white | Glass painted white, a small patch of the photo left in | Regenerate naming what must be black. Small leftovers are removed by the `MTL_CUT` threshold |
+| Metallic, motion | Same | A large part of the frame is still the photo | Do not repeat the prompt. Use paint-then-key ("When a mask will not come out") |
 | Emission | Pure black with only the emitters | Came back as a night photo | Regenerate stressing NOT a night photo, or raise `EMI_CUT` (default 140, up to 200) |
-| Emission | Same | Never comes out clean | Delete the map. The only loss is that fixtures do not light the scene |
+| Emission | Same | The photo comes back untouched, or it never comes out clean | Use `EMISSION_MODE=base` if the fixtures are lit in the base image. Otherwise delete the map; the only loss is that fixtures do not light the scene |
 | Motion mask | Soft things white, rigid things black | Subject painted white | Regenerate naming the subject as required black |
 
 A quick alignment check: bring the map and the base to the same size, put them side by side or overlay them half transparent, and watch the subject's outline and straight lines (door frames, table edges).
 
 ## Notes on switching models
 
+- Ask for one image per job when the tool has a count setting. Some default to four and charge for four.
 - Some models reject an aspect-ratio parameter. State the ratio in the prompt only and let the cleanup script unify the sizes.
 - Some models redraw the reference instead of editing it, and the maps never line up. Such a model is the wrong tool for this; switch to an editing model.
-- A regeneration is not always better than the first attempt. Keep both and use the better one.
+- A regeneration is not always better than the first attempt. Keep both and use the better one. Rename the one you set aside with a leading underscore (`_normal_v1.png`); the cleanup script only reads the exact names.
 - When seven jobs are submitted in parallel, some services rate-limit or fail a status query. Wait a few seconds and query again. Never resubmit a generation because a query failed, or the user is charged twice.

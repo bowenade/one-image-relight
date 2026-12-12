@@ -28,10 +28,11 @@ If the user supplies an image, use it. If you generate it, or help them choose, 
 
 - **Flat, even light.** Overcast or soft light is best. Hard shadows and strong highlights in the base stay in the picture and fight the new light. The dark, moody look comes from lowering exposure and ambient in the viewer, not from the base image.
 - **Foreground, midground, background.** The bigger the depth differences, the more solid things look as the light sweeps across.
-- **Light fixtures in frame.** Lanterns, lamps, string lights, candles, screens. They are detected as light sources and light their surroundings, which is the most striking part of the effect.
+- **Light fixtures in frame, switched on.** Lanterns, lamps, string lights, candles, screens. They are detected as light sources and light their surroundings, which is the most striking part of the effect. Have them glow softly in the base image without throwing a hard pool of light on nearby surfaces: a lit fixture can be lifted straight out of the base image if the model fails to draw the emission map.
 - **Mixed materials.** Some rough wall and cloth, some smooth glass and ceramic, some metal, so the highlights vary.
 - **Something that can sway** (leaves, cloth, hair) makes use of the motion mask. Optional.
 - Landscape 16:9, at least 2K. Portrait also works.
+- When you generate the base image, ask for exactly one image if the tool lets you set a count (some return four by default), and use the base prompt template in `references/prompts.md`.
 - Avoid tight close-ups of faces, small sharp text, shallow depth of field and motion blur. The model redraws faces when it paints the normal map, so they stop lining up, and blur gets lit as if it were a surface.
 
 ### 2. Look at the image and write an inventory
@@ -55,6 +56,7 @@ Open each map before assembling anything. Models fail in very consistent ways, a
 - **Normal directions are reversed.** The left wall should lean red-pink, the right wall teal, upward faces green, camera-facing surfaces blue-violet. If the whole map is mirrored left to right, no regeneration is needed: set "Normal X" to Flip in the viewer. If only part is reversed (the sphere is right but the walls are wrong), regenerate and spell out the color of each wall in the prompt.
 - **Emission comes back as a night photo.** It should be a pure black frame with only the emitters. Regenerate stressing "this is NOT a night photo", or raise the cleanup threshold.
 - **The composition moved.** Outlines no longer match the base. Only regeneration fixes this.
+- **A mask map is half photo.** Metallic, emission or motion comes back with the mask drawn in one part and the original photo in the rest, or as the untouched photo. Stronger wording does not fix this. Switch to the fallback in `references/prompts.md` ("When a mask will not come out"): have the model paint the target objects flat magenta and key that out, or take emission from the base image.
 
 If the same map fails twice, change approach and do without it (see the priority below). Do not burn the user's credits on endless retries.
 
@@ -63,11 +65,11 @@ Priority of the maps: **depth and normal are required**. Albedo can be replaced 
 ### 5. Clean up and assemble
 
 ```bash
-cp -R <this skill>/assets/viewer <project>/relight      # the viewer: index.html + maps/config.json
+cp -R <this skill>/assets/viewer <project>/relight      # first time only: index.html + an empty maps/config.json
 bash <this skill>/scripts/prep_maps.sh <project>/raw <project>/relight/maps
 ```
 
-The script brings every image to one size and does three things models are bad at: it takes only the large-scale brightness from the model's de-lit albedo and keeps the fine detail of the original (the model's version tends to look like an illustration), it thresholds the metallic map to two tones, and it crushes the dark parts of the emission map to pure black. The thresholds are tunable; see the header of the script.
+The script brings every image to one size and does three things models are bad at: it takes only the large-scale brightness from the model's de-lit albedo and keeps the fine detail of the original (the model's version tends to look like an illustration), it thresholds the metallic map to two tones, and it crushes the dark parts of the emission map to pure black. The thresholds and the fallback modes are tunable; see the header of the script. Rejected attempts can stay in `raw/` under other names (`_normal_v1.png`); only the exact names are read. To update the viewer in an existing project, copy only `index.html`, or the tuned `maps/config.json` is overwritten.
 
 ### 6. Verify and tune in a browser
 
@@ -75,12 +77,12 @@ Serve `relight/` with any static server (`python3 -m http.server 8000`, on a por
 
 Check it yourself instead of asking the user to look:
 
-1. No console errors. `__state().loaded` lists all eight images and `__state().lights` lists the detected emitters.
+1. No console errors other than a 404 for a map you chose to leave out. `__state().loaded` lists the images that exist and `__state().lights` lists the detected emitters.
 2. Click each of the seven thumbnails at the bottom. Every map should line up with the final picture.
-3. Switch View to "Clay lighting" and put the light to the left of something round or clearly oriented: its left side should be the bright one. If the right side lights up, set "Normal X" to Flip. If up and down are swapped, set "Normal Y" to Flip.
+3. Switch View to "Clay lighting" and put the light to the left of something round or clearly oriented: its left side should be the bright one. If the right side lights up, set "Normal X" to Flip. If up and down are swapped, set "Normal Y" to Flip. The light's distance follows the pixel under the pointer, so with the pointer beside an object the light sits back on the wall and the object's front goes dark. Raise "Height" to about 0.6 for this check, or keep the pointer on the object itself.
 4. Back in the Final view, sweep the light across the subject, the walls and the floor, take a few screenshots and look for large dead-black areas, odd dark patches on the subject when the light is close, and dark rims around objects.
 
-Then tune the defaults for this picture. Maps drawn by a model are less exact than a renderer's, so the settings have to accommodate them. `references/viewer.md` lists what each setting does and which one to change for which symptom. Rules of thumb: normal strength 0.5 to 1.0, relief 0.3 to 0.5 and parallax 0 to 0.015 are safe; pushing exposure negative and lowering ambient is what makes the light read as bright.
+Then tune the defaults for this picture. Maps drawn by a model are less exact than a renderer's, so the settings have to accommodate them. `references/viewer.md` lists what each setting does and which one to change for which symptom. For an interior, set `wet` to 0 and use `rainDepth` to keep rain outside the windows (see "Indoor scenes" there). Rules of thumb: normal strength 0.5 to 1.0, relief 0.3 to 0.5 and parallax 0 to 0.015 are safe; pushing exposure negative and lowering ambient is what makes the light read as bright.
 
 Write the title, language and defaults to `maps/config.json` (the "Export settings" button on the page produces the same file, so users can tune and export on their own):
 

@@ -95,10 +95,10 @@ const VIEW_OF = {alb:1,dep:2,nrm:3,rgh:4,mtl:5,emi:6,mot:7,orig:9};
 // Generic defaults. Each scene keeps its own in maps/config.json (tune on the page, then click Export settings).
 const DEF = {
   view:0, behavior:'follow', color:'#ffcb8a', intensity:3.5, height:0.45, reach:0.38, soft:0.5, spot:0, cone:36,
-  wet:0.1, rain:0, fog:0.1, fogTint:'#1d2a3d', god:0.15,
+  wet:0.1, rain:0, rainDepth:1, fog:0.1, fogTint:'#1d2a3d', god:0.15,
   swayAmp:0.002, swaySpd:1.0,
   parallax:0.012, focus:0.25, dof:0, zoom:1.03, drift:0, exposure:-0.5, bloom:0.37, vignette:0.2,
-  ambient:0.1, shadows:0.7, normal:0.8, relief:0.4, glow:1.5, emitLight:0.5, depthColor:0, flipY:0, flipX:0,
+  ambient:0.1, shadows:0.7, normal:0.8, relief:0.4, metal:1, glow:1.5, emitLight:0.5, emitReach:1, depthColor:0, flipY:0, flipX:0,
 };
 const P = Object.assign({}, DEF);
 const UI = [
@@ -116,6 +116,7 @@ const UI = [
   ['sec','s.air'],
   ['rng','wet',0,1,0.01,2],
   ['rng','rain',0,1,0.01,2],
+  ['rng','rainDepth',0.02,1,0.01,2],
   ['rng','fog',0,1,0.01,2],
   ['col','fogTint'],
   ['rng','god',0,1,0.01,2],
@@ -136,8 +137,10 @@ const UI = [
   ['rng','shadows',0,1,0.01,2],
   ['rng','normal',0,3,0.01,2],
   ['rng','relief',0.05,1.5,0.01,2],
+  ['rng','metal',0,1,0.01,2],
   ['rng','glow',0,6,0.05,2],
   ['rng','emitLight',0,3,0.01,2],
+  ['rng','emitReach',0.5,4,0.05,2],
   ['seg','depthColor',['o.gray','o.color']],
   ['seg','flipX',['o.keep','o.flip']],
   ['seg','flipY',['o.keep','o.flip']],
@@ -160,9 +163,9 @@ const TXT = {
     'b.follow':'Follow pointer','b.orbit':'Auto orbit','b.storm':'Thunderstorm','b.candle':'Candle flicker',
     'o.off':'Off','o.on':'On','o.gray':'Gray','o.color':'Color','o.keep':'Keep','o.flip':'Flip',
     view:'View', behavior:'Behavior', color:'Color', intensity:'Intensity', height:'Height', reach:'Reach', soft:'Softness', spot:'Spotlight', cone:'Cone angle',
-    wet:'Wetness', rain:'Rain', fog:'Distance fog', fogTint:'Fog color', god:'Light shafts', swayAmp:'Amount', swaySpd:'Speed',
+    wet:'Wetness', rain:'Rain', rainDepth:'Rain depth limit', fog:'Distance fog', fogTint:'Fog color', god:'Light shafts', swayAmp:'Amount', swaySpd:'Speed',
     parallax:'Parallax', focus:'Focus plane', dof:'Depth of field', zoom:'Zoom', drift:'Auto drift', exposure:'Exposure', bloom:'Bloom', vignette:'Vignette',
-    ambient:'Ambient', shadows:'Shadows', normal:'Normal strength', relief:'Relief', glow:'Emission', emitLight:'Emitter light', depthColor:'Depth view', flipX:'Normal X', flipY:'Normal Y',
+    ambient:'Ambient', shadows:'Shadows', normal:'Normal strength', relief:'Relief', metal:'Metalness', glow:'Emission', emitLight:'Emitter light', emitReach:'Emitter reach', depthColor:'Depth view', flipX:'Normal X', flipY:'Normal Y',
   },
   zh: {
     title:'一张图实时打光', load:'载入贴图', reset:'恢复默认', save:'导出参数', saveTip:'把现在的参数存成 config.json',
@@ -177,9 +180,9 @@ const TXT = {
     'b.follow':'跟随鼠标','b.orbit':'自动巡游','b.storm':'雷暴闪电','b.candle':'烛火摇曳',
     'o.off':'关','o.on':'开','o.gray':'灰','o.color':'彩','o.keep':'正','o.flip':'反',
     view:'视图', behavior:'行为', color:'颜色', intensity:'强度', height:'高度', reach:'范围', soft:'柔和', spot:'聚光', cone:'锥角',
-    wet:'潮湿', rain:'下雨', fog:'远处起雾', fogTint:'雾色', god:'光柱', swayAmp:'幅度', swaySpd:'速度',
+    wet:'潮湿', rain:'下雨', rainDepth:'雨的范围', fog:'远处起雾', fogTint:'雾色', god:'光柱', swayAmp:'幅度', swaySpd:'速度',
     parallax:'视差', focus:'对焦面', dof:'景深虚化', zoom:'缩放', drift:'自动漂移', exposure:'曝光', bloom:'泛光', vignette:'暗角',
-    ambient:'环境光', shadows:'阴影', normal:'法线强度', relief:'起伏', glow:'自发光', emitLight:'灯具照明', depthColor:'深度显示', flipX:'法线 X', flipY:'法线 Y',
+    ambient:'环境光', shadows:'阴影', normal:'法线强度', relief:'起伏', metal:'金属感', glow:'自发光', emitLight:'灯具照明', emitReach:'灯具范围', depthColor:'深度显示', flipX:'法线 X', flipY:'法线 Y',
   },
 };
 const okLang = (v) => (v === 'zh' || v === 'en') ? v : null;
@@ -222,7 +225,7 @@ uniform float uReach,uSoft,uSpot,uCone;
 uniform float uWet,uRain,uFog; uniform vec3 uFogTint;
 uniform float uSwayAmp,uSwaySpd;
 uniform vec2 uCam; uniform float uParallax,uFocus,uZoom;
-uniform float uAmbient,uShadow,uNrmK,uRelief,uGlow,uEmitLight;
+uniform float uAmbient,uShadow,uNrmK,uRelief,uGlow,uEmitLight,uMetal;
 uniform float uFlash; uniform vec3 uFlashDir;
 uniform int uDepthColor; uniform float uNrmFlipY,uNrmFlipX,uHasNrm;
 uniform int uELn; uniform vec4 uELp[6]; uniform vec3 uELc[6];
@@ -298,7 +301,7 @@ void main(){
   }
   vec3 N=normalize(vec3(nt.xy*uNrmK,max(nt.z,.04)));
   float rgh=clamp(texture(tRgh,uv).r,.04,1.);
-  float mtl=texture(tMtl,uv).r;
+  float mtl=texture(tMtl,uv).r*uMetal;
   vec3 emi=lin(texture(tEmi,uv).rgb);
   float mot=texture(tMot,uv).r;
 
@@ -419,7 +422,7 @@ precision highp float;
 in vec2 vUv; out vec4 o;
 uniform sampler2D tScene,tBloom;
 uniform int uPost;
-uniform float uCAspect,uTime,uExp,uBloom,uVig,uDof,uFocus,uRain,uGod,uFlash,uLNear,uReach;
+uniform float uCAspect,uTime,uExp,uBloom,uVig,uDof,uFocus,uRain,uRainDepth,uGod,uFlash,uLNear,uReach;
 uniform vec2 uLScr; uniform vec3 uLCol;
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
 float ign(vec2 px){ return fract(52.9829189*fract(dot(px,vec2(.06711056,.00583715)))); }
@@ -458,7 +461,7 @@ void main(){
     float lum=dot(uLCol,vec3(.3,.6,.1));
     float rr=0.;
     for(int L=0;L<3;L++){
-      float fl=float(L)/2., sc=mix(34.,110.,fl), near=mix(.8,.12,fl), sp=mix(5.5,3.2,fl);
+      float fl=float(L)/2., sc=mix(34.,110.,fl), near=min(mix(.8,.12,fl),uRainDepth), sp=mix(5.5,3.2,fl);
       vec2 ru=vUv*vec2(uCAspect,1.); ru.x+=ru.y*.1;
       float cx=floor(ru.x*sc), fx=fract(ru.x*sc)-.5;
       float yy=ru.y*mix(4.5,10.,fl)+uTime*sp*(.8+.4*hash(vec2(cx,7.)))+hash(vec2(cx,1.))*9.;
@@ -703,11 +706,11 @@ function tick(dt){
   gl.uniform1f(u.uWet, P.wet); gl.uniform1f(u.uRain, P.rain); gl.uniform1f(u.uFog, P.fog); gl.uniform3f(u.uFogTint, fogc[0], fogc[1], fogc[2]);
   gl.uniform1f(u.uSwayAmp, P.swayAmp); gl.uniform1f(u.uSwaySpd, P.swaySpd);
   gl.uniform2f(u.uCam, cam.x, cam.y); gl.uniform1f(u.uParallax, P.parallax); gl.uniform1f(u.uFocus, P.focus); gl.uniform1f(u.uZoom, P.zoom);
-  gl.uniform1f(u.uAmbient, P.ambient); gl.uniform1f(u.uShadow, P.shadows); gl.uniform1f(u.uNrmK, P.normal); gl.uniform1f(u.uRelief, P.relief); gl.uniform1f(u.uGlow, P.glow); gl.uniform1f(u.uEmitLight, P.emitLight);
+  gl.uniform1f(u.uAmbient, P.ambient); gl.uniform1f(u.uShadow, P.shadows); gl.uniform1f(u.uNrmK, P.normal); gl.uniform1f(u.uRelief, P.relief); gl.uniform1f(u.uGlow, P.glow); gl.uniform1f(u.uEmitLight, P.emitLight); gl.uniform1f(u.uMetal, P.metal);
   gl.uniform1f(u.uFlash, flash); const fd = [flashX, .85, .42], fl = Math.hypot(...fd); gl.uniform3f(u.uFlashDir, fd[0]/fl, fd[1]/fl, fd[2]/fl);
   gl.uniform1i(u.uDepthColor, P.depthColor); gl.uniform1f(u.uNrmFlipY, P.flipY ? -1 : 1); gl.uniform1f(u.uNrmFlipX, P.flipX ? -1 : 1); gl.uniform1f(u.uHasNrm, img.nrm ? 1 : 0);
   const n = eLights.length; gl.uniform1i(u.uELn, n);
-  if (n) { const ep = new Float32Array(24), ec = new Float32Array(18); eLights.forEach((e, i) => { ep.set([e.u, e.v, e.z, e.rad], i*4); ec.set(e.col, i*3); }); gl.uniform4fv(u.uELp, ep); gl.uniform3fv(u.uELc, ec); }
+  if (n) { const ep = new Float32Array(24), ec = new Float32Array(18); eLights.forEach((e, i) => { ep.set([e.u, e.v, e.z, e.rad*P.emitReach], i*4); ec.set(e.col, i*3); }); gl.uniform4fv(u.uELp, ep); gl.uniform3fv(u.uELc, ec); }
   draw(pScene, fScene.f, W, H);
 
   gl.activeTexture(gl.TEXTURE8); gl.bindTexture(gl.TEXTURE_2D, fScene.t);
@@ -724,7 +727,7 @@ function tick(dt){
   const ls = uv2scr(lu, lv);
   u = pFinal.u; gl.useProgram(pFinal.p); gl.uniform1i(u.tScene, 8); gl.uniform1i(u.tBloom, 9); gl.uniform1i(u.uPost, post);
   gl.uniform1f(u.uCAspect, W/H); gl.uniform1f(u.uTime, T); gl.uniform1f(u.uExp, ev); gl.uniform1f(u.uBloom, P.bloom); gl.uniform1f(u.uVig, P.vignette);
-  gl.uniform1f(u.uDof, P.dof); gl.uniform1f(u.uFocus, P.focus); gl.uniform1f(u.uRain, P.rain); gl.uniform1f(u.uGod, P.god); gl.uniform1f(u.uFlash, flash);
+  gl.uniform1f(u.uDof, P.dof); gl.uniform1f(u.uFocus, P.focus); gl.uniform1f(u.uRain, P.rain); gl.uniform1f(u.uRainDepth, P.rainDepth); gl.uniform1f(u.uGod, P.god); gl.uniform1f(u.uFlash, flash);
   gl.uniform1f(u.uLNear, depAt(lu, lv) + zl/(P.relief*1.6)); gl.uniform1f(u.uReach, P.reach);
   gl.uniform2f(u.uLScr, ls[0], ls[1]); gl.uniform3f(u.uLCol, lc[0]*inten, lc[1]*inten, lc[2]*inten);
   draw(pFinal, null, W, H);
