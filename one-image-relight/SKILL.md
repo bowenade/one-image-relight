@@ -1,105 +1,105 @@
 ---
 name: one-image-relight
-description: 把一张 2D 图变成可以用鼠标实时打光的网页（「这不是 3D」效果）：用图片模型照着原图生成 7 张逐像素对齐的贴图（反照率、深度、法线、粗糙度、金属度、自发光、摆动遮罩），再用自带的 WebGL2 查看器在一个平面上逐像素算光，带阴影、高光、雨、雾、闪电、景深和视差，没有任何 3D 模型。用户说「一张图实时打光 / 给照片重新打光 / 让图片里的灯跟着鼠标动 / 图片转 G-buffer / 从图片生成深度图法线图再打光 / 2.5D 打光 / 做一个 This is not 3D 那种演示 / relight an image / fake 3D lighting from one image / AI-generated PBR maps from a photo」，或者贴了一条这类演示视频问怎么做、想给自己的图或角色做同款、想把这种效果录成视频发出去时，都用这个 skill，即使用户没提 G-buffer 或 WebGL。
+description: Turn one 2D image into a web page you can relight live with the mouse (the "this is not 3D" effect). An image model draws seven pixel-aligned maps from the image (albedo, depth, normal, roughness, metallic, emission, motion mask) and the bundled single-file WebGL2 viewer shades a flat quad per pixel with shadows, highlights, rain, fog, lightning, depth of field and parallax. There is no 3D mesh. Use this skill whenever the user wants to relight a photo or illustration, make a light follow the cursor over an image, build a G-buffer or PBR maps from a single image, get depth and normal maps from an image and light it, make a 2.5D or fake-3D lighting demo, pastes a "this is not 3D" style video and asks how it is done or wants the same for their own image or character, or wants to record such a demo. Use it even if they never say G-buffer or WebGL. 中文触发词：一张图实时打光、给照片重新打光、让图片里的灯跟着鼠标动、图片转 G-buffer、从图片生成深度图法线图再打光、2.5D 打光、做一个「这不是 3D」那种演示。
 ---
 
-# 一张图实时打光
+# One-image relight
 
-把一张普通图片做成能实时打光的网页。原理一句话：画面永远只是一张铺满屏幕的平面，但每个像素除了颜色，还多知道几件事（离镜头多远、朝哪个方向、多粗糙、是不是金属、会不会自己发光、会不会晃），着色器就能像对待真 3D 场景那样给它算光。这几件事各存在一张和原图逐像素对齐的贴图里，贴图由图片模型照着原图画出来。
+Make an ordinary picture into a web page that can be lit in real time. The idea in one sentence: the picture is only ever a flat quad filling the screen, but each pixel knows a few more things besides its color (how far it is from the camera, which way it faces, how rough it is, whether it is metal, whether it glows, whether it sways), so a shader can light it as if it were a real 3D scene. Each of those facts lives in a map that lines up pixel for pixel with the original, and an image model draws the maps from the original.
 
-成品是一个纯静态文件夹：`index.html` 加 `maps/` 里的 8 张图，任何静态服务器都能跑，可以直接部署。
+The result is a plain static folder: `index.html` plus eight images in `maps/`. Any static server can host it.
 
-## 需要什么
+Talk to the user in their language. The viewer's interface is English by default and has a Chinese switch; set `"lang"` in `maps/config.json` to `"zh"` for a Chinese-speaking user.
 
-- **一个能「照着参考图改图」的图片模型**，参考图还原度要高。Nano Banana（Gemini 图片）、GPT Image、Seedream、可灵、小云雀的图片模型这一类都行。用当前环境里现成的那个；一个都没有就告诉用户需要接一个，或者让用户自己用网页版出图后把 7 张图交给你。
-- **ffmpeg**：缩放和清理贴图。没有的话照 `scripts/prep_maps.sh` 里的注释用别的图像工具做同样的事。
-- **一个浏览器**：最好你自己能打开页面截图检查。
-- 录屏才需要 Node 和 Playwright，见最后一节。
+## What you need
 
-出图通常要花钱或积分。开工前告诉用户大概要生成多少张：底图 1 张（用户自带就不用）加贴图 7 张，再留 2 到 5 张重出的余量。
+- **An image model that edits from a reference image** with high fidelity to that reference. Nano Banana (Gemini image), GPT Image, Seedream, Kling and similar all work. Use whichever one this environment already has. If there is none, tell the user one needs to be connected, or have them generate the seven maps in a web UI and hand you the files.
+- **ffmpeg**, to resize and clean the maps. Without it, do the same operations with another image tool by following the comments in `scripts/prep_maps.sh`.
+- **A browser**, ideally one you can drive yourself to open the page and take screenshots.
+- Node and Playwright only for the optional recording step.
 
-## 流程
+Image generation usually costs money or credits. Before starting, tell the user roughly how many images this takes: 1 base image (0 if they bring their own) plus 7 maps, plus 2 to 5 retries.
 
-### 1. 定底图
+## Workflow
 
-用户给了图就用用户的。要你生成，或者让你帮着挑，按下面的标准，这几条直接决定最后神不神奇：
+### 1. Settle the base image
 
-- **光要平**。阴天、柔光、均匀照明最好。底图里的硬阴影和强高光会留在画面上，和新打的灯打架。暗夜氛围不靠底图，靠查看器里压曝光和环境光。
-- **要有前中后景**。前景主体、中景、远处，深度差越明显，灯扫过去越立体。
-- **画面里有灯具**。灯笼、台灯、灯串、蜡烛、屏幕。它们会被自动识别成光源，自己照亮周围，这是最出效果的一点。
-- **材质混搭**。粗糙的墙和布、光滑的玻璃和瓷、金属，各有一点，高光才有变化。
-- **有会晃的东西**（叶子、布、头发）就能用上摆动遮罩，没有也行。
-- 横图 16:9，至少 2K。竖图也能做。
-- 少用大特写人脸、清晰小字、浅景深虚化、运动模糊。模型画法线图时会把脸重画一遍，对不上；虚化和模糊会被当成表面一起打光。
+If the user supplies an image, use it. If you generate it, or help them choose, these points decide how good the result looks:
 
-### 2. 先把图看一遍，列清单
+- **Flat, even light.** Overcast or soft light is best. Hard shadows and strong highlights in the base stay in the picture and fight the new light. The dark, moody look comes from lowering exposure and ambient in the viewer, not from the base image.
+- **Foreground, midground, background.** The bigger the depth differences, the more solid things look as the light sweeps across.
+- **Light fixtures in frame.** Lanterns, lamps, string lights, candles, screens. They are detected as light sources and light their surroundings, which is the most striking part of the effect.
+- **Mixed materials.** Some rough wall and cloth, some smooth glass and ceramic, some metal, so the highlights vary.
+- **Something that can sway** (leaves, cloth, hair) makes use of the motion mask. Optional.
+- Landscape 16:9, at least 2K. Portrait also works.
+- Avoid tight close-ups of faces, small sharp text, shallow depth of field and motion blur. The model redraws faces when it paints the normal map, so they stop lining up, and blur gets lit as if it were a surface.
 
-真的打开底图看，写下这张图里：哪些东西最近、哪些最远；左右墙各朝哪；哪些表面粗糙、哪些光滑；哪些是裸金属；哪些东西自己发光；哪些软的东西会晃。
+### 2. Look at the image and write an inventory
 
-这一步省不得。7 条提示词都要点名画面里的具体物体，泛泛地写「金属部分涂白」模型会猜，点名「桌上的铜水壶、门把手」才准。
+Open the base image and write down, for this picture: what is nearest and what is farthest; which way the left and right walls face; which surfaces are rough and which are smooth; what is bare metal; what emits light; what is soft enough to sway.
 
-### 3. 出 7 张贴图
+Do not skip this. All seven prompts need to name the actual objects in the picture. "Paint the metal parts white" makes the model guess. "The copper watering can on the table and the door handle" does not.
 
-读 `references/prompts.md`，里面有 7 条提示词模板、每条该填什么、以及一套完整示例。要点：
+### 3. Generate the seven maps
 
-- 每张都把**底图当参考图**传给模型，用同一个模型、同一个比例、能选分辨率就选 2K。
-- 7 张互相独立，并行提交。
-- 存成 `raw/base.png`、`raw/albedo.png`、`raw/depth.png`、`raw/normal.png`、`raw/roughness.png`、`raw/metallic.png`、`raw/emission.png`、`raw/motion.png`（扩展名随意）。
+Read `references/prompts.md`. It has the seven prompt templates, what to fill into each, and a worked example. The essentials:
 
-### 4. 逐张检查，不合格的重出
+- Pass **the base image as the reference** every time. Use the same model, the same aspect ratio, and 2K if resolution is selectable.
+- The seven maps are independent. Submit them in parallel.
+- Save them as `raw/base.png`, `raw/albedo.png`, `raw/depth.png`, `raw/normal.png`, `raw/roughness.png`, `raw/metallic.png`, `raw/emission.png`, `raw/motion.png` (any image extension).
 
-出图回来先别急着拼，每张都打开看。模型出错的方式很固定，`references/prompts.md` 的「验收和补救」一节列了每张图怎么看、错了是改提示词重出还是后处理就能救。最常见的三个：
+### 4. Inspect every map, redo the failures
 
-- **法线方向反了**：左墙应该偏红粉，右墙偏青，朝上的面偏绿，正对镜头的面蓝紫。整张左右全反可以不重出，在查看器里把「法线 X」拨到反；只有一部分反（比如球是对的、墙是反的）必须重出，并在提示词里把每面墙该是什么颜色写死。
-- **自发光变成了一张夜景照片**：应该是纯黑底上只有发光体。重出时强调「这不是夜景」，或者直接提高清理阈值。
-- **构图挪了**：物体轮廓对不上原图。这种只能重出。
+Open each map before assembling anything. Models fail in very consistent ways, and the "Acceptance and rescue" table in `references/prompts.md` says how to judge each map and whether a failure needs a new generation or can be fixed in post. The three most common:
 
-同一张图重出两次还不行，就换思路：降级不用这张（见下面的优先级），不要无限重试烧用户的钱。
+- **Normal directions are reversed.** The left wall should lean red-pink, the right wall teal, upward faces green, camera-facing surfaces blue-violet. If the whole map is mirrored left to right, no regeneration is needed: set "Normal X" to Flip in the viewer. If only part is reversed (the sphere is right but the walls are wrong), regenerate and spell out the color of each wall in the prompt.
+- **Emission comes back as a night photo.** It should be a pure black frame with only the emitters. Regenerate stressing "this is NOT a night photo", or raise the cleanup threshold.
+- **The composition moved.** Outlines no longer match the base. Only regeneration fixes this.
 
-贴图的重要程度：**深度和法线必须有**；反照率没有可以直接用底图；粗糙度、金属度、自发光、摆动遮罩缺了查看器会用中性值顶上，只是少一种效果。法线实在出不好就删掉它，查看器会从深度图自己推一张，粗一些但方向一定对。
+If the same map fails twice, change approach and do without it (see the priority below). Do not burn the user's credits on endless retries.
 
-### 5. 清理并装进查看器
+Priority of the maps: **depth and normal are required**. Albedo can be replaced by the base image. Roughness, metallic, emission and motion mask fall back to neutral values in the viewer and only cost one effect each. If the normal map will not come out right, delete it: the viewer derives one from the depth map, coarser but always pointing the right way.
+
+### 5. Clean up and assemble
 
 ```bash
-cp -R <这个 skill>/assets/viewer <项目>/relight      # 查看器：index.html + maps/config.json
-bash <这个 skill>/scripts/prep_maps.sh <项目>/raw <项目>/relight/maps
+cp -R <this skill>/assets/viewer <project>/relight      # the viewer: index.html + maps/config.json
+bash <this skill>/scripts/prep_maps.sh <project>/raw <project>/relight/maps
 ```
 
-脚本把所有图缩到同一尺寸，并做三件模型做不好的事：反照率只取模型去光版的大块明暗、细节仍用原图（模型的去光版常常像插画）；金属度二值化；自发光把暗处压成纯黑。阈值可调，见脚本开头的说明。
+The script brings every image to one size and does three things models are bad at: it takes only the large-scale brightness from the model's de-lit albedo and keeps the fine detail of the original (the model's version tends to look like an illustration), it thresholds the metallic map to two tones, and it crushes the dark parts of the emission map to pure black. The thresholds are tunable; see the header of the script.
 
-### 6. 在浏览器里验证和调参
+### 6. Verify and tune in a browser
 
-用任意静态服务器把 `relight/` 跑起来（比如 `python3 -m http.server 8000`）。直接双击 `index.html` 不行，浏览器不允许本地文件当 WebGL 贴图。
+Serve `relight/` with any static server (`python3 -m http.server 8000`, on a port that is actually free). Double-clicking `index.html` does not work, because browsers refuse local files as WebGL textures.
 
-打开后自己检查，不要让用户替你看：
+Check it yourself instead of asking the user to look:
 
-1. 控制台没有报错；`__state().loaded` 里 8 张图都在，`__state().lights` 里有识别出的光源。
-2. 底部 7 个缩略图逐个点开，每张都和成片对得上。
-3. 切到「白模打光」，把灯放在一个圆的或有明显朝向的物体左边：亮的应该是它的左侧。亮在右侧就拨「法线 X」，上下反了拨「法线 Y」。
-4. 回到成片，把灯扫过主体、墙、地面，截几张图看：有没有大块死黑、灯贴近时主体上有没有奇怪的暗斑、物体边缘有没有黑边。
+1. No console errors. `__state().loaded` lists all eight images and `__state().lights` lists the detected emitters.
+2. Click each of the seven thumbnails at the bottom. Every map should line up with the final picture.
+3. Switch View to "Clay lighting" and put the light to the left of something round or clearly oriented: its left side should be the bright one. If the right side lights up, set "Normal X" to Flip. If up and down are swapped, set "Normal Y" to Flip.
+4. Back in the Final view, sweep the light across the subject, the walls and the floor, take a few screenshots and look for large dead-black areas, odd dark patches on the subject when the light is close, and dark rims around objects.
 
-然后按画面调默认值。模型画的贴图没有真渲染器的准，参数要迁就它。症状对应调哪个参数、每个参数管什么，见 `references/viewer.md`。经验上：法线强度 0.5 到 1.0、起伏 0.3 到 0.5、视差 0 到 0.015 比较稳；曝光压到负值、环境光压低，灯才显得亮。
+Then tune the defaults for this picture. Maps drawn by a model are less exact than a renderer's, so the settings have to accommodate them. `references/viewer.md` lists what each setting does and which one to change for which symptom. Rules of thumb: normal strength 0.5 to 1.0, relief 0.3 to 0.5 and parallax 0 to 0.015 are safe; pushing exposure negative and lowering ambient is what makes the light read as bright.
 
-调好后把标题和默认值写进 `maps/config.json`（页面上的「导出参数」按钮会生成同样的文件，用户自己调完也可以点它）：
+Write the title, language and defaults to `maps/config.json` (the "Export settings" button on the page produces the same file, so users can tune and export on their own):
 
 ```json
-{ "title": "花房里的猫", "defaults": { "intensity": 2.5, "exposure": -0.85, "normal": 0.48 } }
+{ "title": "Cat in the greenhouse", "lang": "en", "defaults": { "intensity": 2.5, "exposure": -0.85, "normal": 0.48 } }
 ```
 
-### 7. 交付
+`title` may also be `{ "en": "...", "zh": "..." }` so it follows the language switch.
 
-告诉用户：怎么打开（地址），怎么玩（移动鼠标打光、点击固定、滚轮调灯高、底部缩略图看每张贴图、右侧面板调参、「导出参数」保存），花了多少张图。没解决的毛病照实说，比如哪张贴图对不齐、灯贴近哪里会露馅。
+### 7. Hand over
 
-## 向用户解释原理时
+Tell the user how to open it (the address), how to use it (move the mouse to light, click to pin, scroll to raise or lower the light, thumbnails show each map, the panel on the right tunes everything, "Export settings" saves), and how many images were generated. State the flaws that remain plainly, for example which map does not line up or where the picture breaks when the light gets close.
 
-用户多半是看了演示觉得神奇才来的。用大白话讲清三件事就够：没有 3D 模型，只有一张图；另外 7 张图记下了每个像素的远近、朝向和材质；灯是浏览器现算的，所以能跟着鼠标走。它的边界也要说：镜头不能绕到侧面，因为背面根本不存在。
+## Explaining it to the user
 
-## 可选：录成演示视频
+Most users arrive because a demo looked like magic. Three plain statements are enough: there is no 3D model, only one image; seven more images record how far away each pixel is, which way it faces and what it is made of; the light is computed live in the browser, which is why it can follow the mouse. Say the limit as well: the camera cannot go around to the side, because the back of things does not exist.
 
-`scripts/record.cjs` 逐帧录一条 27 秒、1920×1080、60 帧的演示：灯扫过画面、滚轮调高度、依次点开 7 张贴图、白模打光、拉高潮湿和下雨、雷暴闪电、灯停在主体上。用法和依赖写在脚本开头。两个位置要按场景给：`--hero` 是主体的位置，`--pin` 是地面上一个好看的落灯点；想换动作就改脚本里「这条片子的动作」那一段。
+## Optional: record a demo video
 
-录完抽帧自己看一遍再交。页面本身不发声，视频是无声的，要声音得另配（雨声铺底、闪电后 0.3 秒左右跟一声雷，闪电时间点脚本会打印）。
+`scripts/record.cjs` records a 27-second, 1920×1080, 60 fps demo frame by frame: the light sweeps the picture, the scroll wheel changes its height, the seven maps are clicked through, clay lighting, wetness and rain go up, a thunderstorm, and the light comes to rest on the subject. Usage and dependencies are at the top of the script. Two positions depend on the scene: `--hero` is where the subject is, `--pin` is a good spot on the ground to park the light. `--lang zh` records the Chinese interface. To change the moves, edit the "Choreography" block.
 
-## 致谢
-
-这个玩法来自 Instagram 上 @imtsh.search 的演示（一张图加 7 张 AI 生成的对齐贴图，在 WebGL2 里实时打光）。这里的查看器、提示词和清理流程是照着那个思路重新实现的。
+Pull a few frames and look at them before delivering. The page makes no sound, so the video is silent; add audio separately if wanted (a rain bed, and thunder about 0.3 s after each lightning flash; the script prints the flash times).

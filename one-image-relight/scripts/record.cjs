@@ -1,8 +1,8 @@
 // Frame-by-frame screen recording of the relight viewer (27 s, 60 fps, 1920x1080).
-// A template: the choreography lives in the "这条片子的动作" block below, edit it per scene.
+// A template: the choreography lives in the "Choreography" block below, edit it per scene.
 //
 //   node record.cjs --url http://localhost:8000/ --out demo.mp4 [--hero 0.78,0.80] [--pin 0.47,0.80]
-//                   [--no-storm] [--frames N] [--stills DIR]
+//                   [--lang en|zh] [--no-storm] [--frames N] [--stills DIR]
 //
 // --hero  where the light ends up (the subject), as x,y fractions of the picture from its top-left
 // --pin   where the light is parked on the ground while sliders are dragged
@@ -25,9 +25,10 @@ const MAXF = +arg('frames', 1e9);
 const STILL = arg('stills', '');   // save every 30th frame here for review
 const HERO = pt(arg('hero', '0.5,0.6')), PIN = pt(arg('pin', '0.45,0.82'));
 const STORM = !flag('no-storm');
+const LANG = arg('lang', '');      // en or zh; empty = whatever the scene's config says
 const FPS = 60;
 
-/* ---------- 时间线 ---------- */
+/* ---------- Timeline ---------- */
 const F = []; let cx = 0, cy = 0;
 const push = (x, y) => { F.push({ x, y, ev: [] }); cx = x; cy = y; };
 const ev = (e) => F[F.length - 1].ev.push(e);
@@ -66,11 +67,11 @@ const at = (name) => { mark[name] = F.length; };
   p.on('console', (m) => { if (m.type() === 'error') errs.push(m.text()); });
   p.on('pageerror', (e) => errs.push(String(e)));
   await p.addInitScript(() => { window.__manual = true; });
-  await p.goto(URL0);
+  await p.goto(URL0 + (LANG ? (URL0.includes('?') ? '&' : '?') + 'lang=' + LANG : ''));
   await p.waitForFunction('window.__loaded');
   await p.waitForTimeout(400);
 
-  // 假光标 + 假下拉菜单 + 位置查询
+  // Fake cursor, fake dropdown menu, and position lookups
   const G = await p.evaluate(() => {
     __rec.hold();
     const st = document.createElement('style');
@@ -86,7 +87,7 @@ const at = (name) => { mark[name] = F.length; };
     document.body.appendChild(cur);
     const menu = document.createElement('div'); menu.id = 'fmenu'; document.body.appendChild(menu);
     let mk = null, kind = '';
-    const rowOf = (label) => [...document.querySelectorAll('#rows .row')].find((r) => r.querySelector('label') && r.querySelector('label').textContent === label);
+    const rowOf = (key) => document.querySelector('#rows .row[data-k="' + key + '"]');
     window.__m = {
       open(label) { const row = rowOf(label), sel = row.querySelector('select'), r = row.getBoundingClientRect(); mk = sel; menu.innerHTML = ''; [...sel.options].forEach((o) => { const d = document.createElement('div'); d.textContent = o.textContent; if (o.selected) d.className = 'sel'; menu.appendChild(d); }); menu.style.display = 'block'; menu.style.left = (r.right - menu.offsetWidth - 2) + 'px'; menu.style.top = (r.bottom + 3) + 'px'; },
       item(i) { const r = menu.children[i].getBoundingClientRect(); return [r.left + r.width * .45, r.top + r.height / 2]; },
@@ -101,15 +102,15 @@ const at = (name) => { mark[name] = F.length; };
       if (k !== kind) { kind = k; cur.innerHTML = k === 'none' ? '' : k === 'ew' ? EW : ARROW; }
     };
     const rc = (el) => { const r = el.getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height }; };
-    const rows = {}; for (const l of ['视图', '行为', '潮湿', '下雨', '高度']) rows[l] = rc(rowOf(l));
-    const sels = {}; for (const l of ['视图', '行为']) sels[l] = rc(rowOf(l).querySelector('select'));
+    const rows = {}; for (const l of ['view', 'behavior', 'wet', 'rain', 'height']) rows[l] = rc(rowOf(l));
+    const sels = {}; for (const l of ['view', 'behavior']) sels[l] = rc(rowOf(l).querySelector('select'));
     const th = {}; document.querySelectorAll('.th').forEach((d) => { th[d.dataset.k] = rc(d); });
     return { cv: rc(document.getElementById('gl')), rows, sels, th, P: Object.assign({}, P) };
   });
   console.log('canvas', JSON.stringify(G.cv));
 
   const C = G.cv, cp = (u, v) => [C.x + u * C.w, C.y + v * C.h];
-  const RNG = { 潮湿: [0, 1], 下雨: [0, 1] };   // slider ranges, as in the viewer's UI table
+  const RNG = { wet: [0, 1], rain: [0, 1] };   // slider ranges, as in the viewer's UI table
   const sx = (label, v) => G.rows[label].x + (v - RNG[label][0]) / (RNG[label][1] - RNG[label][0]) * G.rows[label].w;
   const sy = (label) => G.rows[label].y + G.rows[label].h * .55;
   const selPt = (label) => [G.sels[label].x + G.sels[label].w - 26, G.sels[label].y + G.sels[label].h / 2];
@@ -117,56 +118,56 @@ const at = (name) => { mark[name] = F.length; };
     move(...selPt(label), tGo); wait(.08); ev({ js: `__m.open(${JSON.stringify(label)})` }); wait(.16);
     move(...itemPts[idx], .28, 0.02); wait(.1); ev({ js: `__m.pick(${idx})` }); wait(.06);
   }
-  // 菜单项位置要先打开量一下
+  // Open each menu once to measure where its items are
   const items = {};
-  for (const l of ['视图', '行为']) items[l] = await p.evaluate((l) => { __m.open(l); const n = document.getElementById('fmenu').children.length, a = []; for (let i = 0; i < n; i++) a.push(__m.item(i)); __m.close(); return a; }, l);
+  for (const l of ['view', 'behavior']) items[l] = await p.evaluate((l) => { __m.open(l); const n = document.getElementById('fmenu').children.length, a = []; for (let i = 0; i < n; i++) a.push(__m.item(i)); __m.close(); return a; }, l);
   function wheel(dh, sec) { const n = N(sec); for (let i = 0; i < n; i++) { push(cx + Math.sin(F.length * .4) * .3, cy); const w = Math.sin(Math.PI * (i + .5) / n) * Math.PI / (2 * n); ev({ wheel: -dh * w / 0.0008 }); } }
   function drag(label, from, to, sec) { move(sx(label, from), sy(label), .34); wait(.06); ev('down'); const n = N(sec), x0 = sx(label, from), x1 = sx(label, to); for (let i = 1; i <= n; i++) push(x0 + (x1 - x0) * ease(i / n), sy(label) + Math.sin(i * .21) * .8); wait(.05); ev('up'); wait(.05); }
 
-  /* ---------- 这条片子的动作 ---------- */
+  /* ---------- Choreography ---------- */
   // Positions are fractions of the picture (0,0 = top-left). Replace the waypoints with
   // spots that matter in your scene: light sources, the subject, a wall with relief, the floor.
   const [hx, hy] = HERO, [px, py] = PIN;
   [cx, cy] = cp(0.07, 0.46);
   wait(.4);
-  at('扫光');
+  at('sweep');
   path([cp(.15, .34), cp(.2, .6), cp(.34, .74), cp(.48, .84), cp(.53, .52), cp(.65, .44), cp((hx + .65) / 2, (hy + .5) / 2), cp(hx, hy)], 5.4);
-  at('滚轮');
+  at('wheel');
   wait(.12); wheel(.34, .42); wait(.14); wheel(-.62, .5); wait(.1); wheel(.28, .34); ev({ js: `set('height', ${G.P.height})` });
-  at('看贴图');
+  at('maps');
   const order = ['alb', 'dep', 'nrm', 'rgh', 'mtl', 'emi', 'mot'];
   const tc = (k) => [G.th[k].x + G.th[k].w * .5, G.th[k].y + G.th[k].h * .55];
   move(...tc('alb'), .9, 0.08);
   order.forEach((k, i) => { if (i) move(...tc(k), .2, 0); wait(.04); click(); wait(i ? .2 : .26); });
-  at('白模');
-  menu('视图', 1, .95, items['视图']);
+  at('clay');
+  menu('view', 1, .95, items['view']);
   path([cp(.95, .16), cp(.76, .33), cp(hx, hy), cp(.6, .62), cp(.33, .58), cp((px + .33) / 2, (py + .58) / 2), cp(px, py)], 3.3);
   wait(.08); click(); wait(.12);
-  at('回成片');
-  menu('视图', 0, .8, items['视图']);
-  at('潮湿下雨');
-  drag('潮湿', G.P.wet, Math.max(G.P.wet, .86), .8);
-  drag('下雨', G.P.rain, Math.max(G.P.rain, .55), .8);
+  at('final');
+  menu('view', 0, .8, items['view']);
+  at('wet+rain');
+  drag('wet', G.P.wet, Math.max(G.P.wet, .86), .8);
+  drag('rain', G.P.rain, Math.max(G.P.rain, .55), .8);
   if (STORM) {
-    at('雷暴');
-    menu('行为', 2, .34, items['行为']); ev({ js: `__rec.flashAt(-0.3)` });
+    at('storm');
+    menu('behavior', 2, .34, items['behavior']); ev({ js: `__rec.flashAt(-0.3)` });
     move(...cp(.56, .74), .62, 0.06); wait(.05); click(); wait(.05);
-    at('雷暴扫光');
+    at('storm sweep');
     const f0 = F.length;
     path([cp(.47, .86), cp(.3, .72), cp(.42, .55), cp(.58, .5), cp((hx + .58) / 2, (hy + .5) / 2), cp(hx, hy)], 3.5);
     F[f0 + N(.75)].ev.push({ js: `__rec.flashAt(0.25)` });
     F[f0 + N(2.5)].ev.push({ js: `__rec.flashAt(-0.1)` });
   } else {
     move(...cp(.56, .74), .9, 0.06); wait(.05); click(); wait(.05);
-    at('收尾扫光');
+    at('last sweep');
     path([cp(.47, .86), cp(.3, .72), cp(.42, .55), cp(.58, .5), cp((hx + .58) / 2, (hy + .5) / 2), cp(hx, hy)], 4.2);
   }
-  at('收尾');
+  at('end');
   const endF = Math.max(F.length + FPS, 27 * FPS);
   while (F.length < endF) push(cx + Math.sin(F.length * .05) * 1.2, cy + Math.cos(F.length * .037) * .9);
   console.log('frames', F.length, (F.length / FPS).toFixed(2) + 's', JSON.stringify(Object.fromEntries(Object.entries(mark).map(([k, v]) => [k, +(v / FPS).toFixed(2)]))));
 
-  /* ---------- 逐帧 ---------- */
+  /* ---------- Frame by frame ---------- */
   await p.mouse.move(F[0].x, F[0].y);
   await p.evaluate(([x, y]) => { __cur(x, y); __tick(90, 1 / 60); }, [F[0].x, F[0].y]);
   const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'mjpeg', '-i', '-',

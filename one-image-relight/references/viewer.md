@@ -1,105 +1,112 @@
-# 查看器说明
+# The viewer
 
-`assets/viewer/index.html` 是一个单文件、无依赖的 WebGL2 页面，界面是中文。和它同目录的 `maps/` 里放贴图和 `config.json`。
+`assets/viewer/index.html` is a single-file WebGL2 page with no dependencies. The maps and `config.json` live in the `maps/` folder next to it. The interface is English by default with a Chinese switch.
 
-目录：文件约定 · 哪张贴图管什么 · 参数表 · 症状对照 · 自动化钩子 · 想改代码时
+Contents: files · which map drives what · settings · symptoms · automation hooks · changing the code
 
-## 文件约定
+## Files
 
 ```
 relight/
 ├── index.html
 └── maps/
-    ├── base.jpg        原图
-    ├── albedo.jpg      反照率
-    ├── depth.png       深度（白近黑远）
-    ├── normal.png      法线（OpenGL 约定，+X 右 +Y 上 +Z 朝镜头）
-    ├── roughness.jpg   粗糙度（白粗糙）
-    ├── metallic.jpg    金属度（白金属）
-    ├── emission.jpg    自发光（黑底）
-    ├── motion.jpg      摆动遮罩（白会晃）
-    └── config.json     { "title": "...", "defaults": { 参数名: 值 } }
+    ├── base.jpg        the original image
+    ├── albedo.jpg      albedo
+    ├── depth.png       depth (white near, black far)
+    ├── normal.png      normal (OpenGL convention: +X right, +Y up, +Z toward the camera)
+    ├── roughness.jpg   roughness (white rough)
+    ├── metallic.jpg    metallic (white metal)
+    ├── emission.jpg    emission (black background)
+    ├── motion.jpg      motion mask (white sways)
+    └── config.json     { "title": "...", "lang": "en", "defaults": { setting: value } }
 ```
 
-贴图尺寸不必完全一致，但最好一致。缺哪张就用中性值：没有反照率用原图，没有法线从深度图推，其余按「不粗不滑、非金属、不发光、不晃」处理。
+The maps do not have to be exactly the same size, but it is better if they are. A missing map gets a neutral value: no albedo means the base image is used, no normal means one is derived from depth, and the rest fall back to "neither rough nor smooth, not metal, not glowing, not swaying".
 
-把 7 张图拖进页面也能换场景，按文件名里的关键词认（albedo、depth、normal、rough、metal、emis、motion、base）。
+Dropping seven images onto the page also loads a scene. Files are matched by keywords in their names (albedo, depth, normal, rough, metal, emis, motion, base).
 
-`config.json` 里的 `defaults` 只需要写和内置默认值不同的参数。页面上的「导出参数」会把当前全部参数写成这个文件并复制到剪贴板。
+`config.json`:
 
-## 哪张贴图管什么
+- `title`: a string, or `{ "en": "...", "zh": "..." }` to follow the language switch.
+- `lang`: `"en"` or `"zh"`, the language the page opens in. A `?lang=zh` or `?lang=en` in the URL and the visitor's own last choice both override it.
+- `defaults`: only the settings that differ from the built-in defaults.
 
-| 贴图 | 用在哪 |
+The "Export settings" button writes the current settings to this file and copies it to the clipboard.
+
+## Which map drives what
+
+| Map | Used for |
 |---|---|
-| 深度 | 每个像素的前后位置：灯的距离衰减、阴影（顺着深度图一步步找遮挡）、凹处变暗、远处起雾、视差、景深、雨丝被前景挡住、光柱 |
-| 法线 | 表面朝向：漫反射明暗和高光方向 |
-| 反照率 | 被灯照亮时显示的颜色 |
-| 粗糙度 | 高光是集中还是散开；光滑的面在潮湿时反光更强 |
-| 金属度 | 高光带不带物体本身的颜色 |
-| 自发光 | 直接加到画面上并产生泛光；最亮的最多 6 块会被识别成点光源去照亮周围（挨得近的小亮点会合成一盏） |
-| 摆动遮罩 | 白色区域的像素按时间做小幅位移 |
+| Depth | Where each pixel sits front to back: light falloff, shadows (stepping through the depth map looking for occluders), darkening in creases, distance fog, parallax, depth of field, rain hidden behind foreground objects, light shafts |
+| Normal | Surface orientation: diffuse shading and the direction of highlights |
+| Albedo | The color shown when the light hits |
+| Roughness | Whether highlights are tight or spread out; smooth surfaces reflect more when wet |
+| Metallic | Whether highlights take on the object's own color |
+| Emission | Added straight to the picture and feeds bloom; up to six of the brightest blobs become point lights that light their surroundings (small dots close together merge into one) |
+| Motion mask | Pixels in the white areas are displaced slightly over time |
 
-灯的位置：水平和垂直跟鼠标，前后位置等于鼠标下那个像素的深度再往镜头方向抬「高度」这么多。所以灯始终悬在它指着的表面前面。
+Where the light is: it follows the pointer horizontally and vertically, and its distance is the depth of the pixel under the pointer raised toward the camera by "Height". So the light always hovers in front of whatever it points at.
 
-## 参数表
+## Settings
 
-名字是 `config.json` 里用的键，括号里是面板上的中文名。
+The name is the key used in `config.json`; the panel label is in parentheses.
 
-灯光
-- `behavior`（行为）：`follow` 跟随鼠标、`orbit` 自动巡游、`storm` 雷暴闪电、`candle` 烛火摇曳
-- `color`（颜色）、`intensity`（强度 0–12）
-- `height`（高度 0.02–1）：灯离表面多远。低了是贴着表面的擦光，纹理很凸但容易出死黑；高了柔和均匀
-- `reach`（范围）：照多远
-- `soft`（柔和 0–1）：阴影边缘和明暗过渡的柔和程度
-- `spot`（聚光 0/1）、`cone`（锥角）
+Light
+- `behavior` (Behavior): `follow` pointer, `orbit` automatically, `storm` with lightning, `candle` flicker
+- `color` (Color), `intensity` (Intensity, 0 to 12)
+- `height` (Height, 0.02 to 1): how far the light floats above the surface. Low gives raking light with strong texture but dead-black patches come easily; high is soft and even
+- `reach` (Reach): how far it lights
+- `soft` (Softness, 0 to 1): softness of shadow edges and of the light-to-dark transition
+- `spot` (Spotlight, 0/1), `cone` (Cone angle)
 
-氛围
-- `wet`（潮湿）：朝上的面变光滑并映出发光体
-- `rain`（下雨）、`fog`（远处起雾）、`fogTint`（雾色）、`god`（光柱）
+Atmosphere
+- `wet` (Wetness): upward-facing surfaces turn smooth and reflect the emitters
+- `rain` (Rain), `fog` (Distance fog), `fogTint` (Fog color), `god` (Light shafts)
 
-摆动
-- `swayAmp`（幅度）、`swaySpd`（速度）
+Sway
+- `swayAmp` (Amount), `swaySpd` (Speed)
 
-镜头
-- `parallax`（视差）：镜头随鼠标轻微偏移，近处动得多。深度图不准时物体边缘会拉扯
-- `focus`（对焦面）、`dof`（景深虚化）、`zoom`（缩放）、`drift`（自动漂移）
-- `exposure`（曝光）、`bloom`（泛光）、`vignette`（暗角）
+Camera
+- `parallax` (Parallax): the camera shifts slightly with the pointer, near things more. Object edges stretch where the depth map is off
+- `focus` (Focus plane), `dof` (Depth of field), `zoom` (Zoom), `drift` (Auto drift)
+- `exposure` (Exposure), `bloom` (Bloom), `vignette` (Vignette)
 
-场景和贴图
-- `ambient`（环境光）：不被灯照到的地方有多亮
-- `shadows`（阴影强度）、`normal`（法线强度）、`relief`（起伏：深度图换算成多大的前后距离）
-- `glow`（自发光亮度）、`emitLight`（灯具照明：自发光变成的光源有多亮）
-- `depthColor`（深度显示灰/彩）、`flipX`、`flipY`（法线翻转）
+Scene and maps
+- `ambient` (Ambient): how bright the unlit areas are
+- `shadows` (Shadows), `normal` (Normal strength), `relief` (Relief: how much front-to-back distance the depth map stands for)
+- `glow` (Emission brightness), `emitLight` (Emitter light: how bright the lights made from the emission map are)
+- `depthColor` (Depth view, gray or color), `flipX`, `flipY` (Normal X, Normal Y)
 
-## 症状对照
+## Symptoms
 
-| 看到的现象 | 多半是因为 | 调什么 |
+| What you see | Likely cause | What to change |
 |---|---|---|
-| 灯在左边，物体却右边亮 | 法线 X 约定反了 | `flipX: 1` |
-| 朝上的面不亮、朝下的面亮 | 法线 Y 反了 | `flipY: 1` |
-| 灯贴近时主体上有成块死黑 | 法线和深度对不上，或灯太低 | 提高 `height`（0.4 以上）和 `soft`，降低 `normal` |
-| 主体表面像起了一层疙瘩 | 模型画的法线细节是噪声 | 降低 `normal` 到 0.4–0.6 |
-| 画面发平，灯照上去没立体感 | 法线或起伏太弱 | 提高 `normal`、`relief`，降低 `height` |
-| 物体边缘有黑边或亮边 | 贴图没对齐 | 重出那张贴图；临时办法是降低 `shadows` 和 `relief` |
-| 鼠标一动物体边缘就拉扯变形 | 深度图在边缘不准 | 降低 `parallax`（0.004 左右基本看不出） |
-| 整个画面被灯具照得太亮 | 自发光光源太强 | 降低 `emitLight`，`glow` 可以保持 |
-| 整张图都在发光发白 | 自发光贴图不够黑 | 用更高的 `EMI_CUT` 重新清理 |
-| 灯怎么调都不明显 | 底子太亮 | 降低 `exposure` 和 `ambient` |
-| 页面黑屏 | 直接双击打开的，或浏览器不支持 WebGL2 | 用静态服务器打开；换 Chrome 或 Safari |
+| Light on the left, object bright on the right | Normal X convention reversed | `flipX: 1` |
+| Upward faces stay dark, downward faces light up | Normal Y reversed | `flipY: 1` |
+| Dead-black blocks on the subject when the light is close | Normal and depth disagree, or the light is too low | Raise `height` (0.4 or more) and `soft`, lower `normal` |
+| The subject's surface looks bumpy | The fine detail the model drew into the normal map is noise | Lower `normal` to 0.4 to 0.6 |
+| The picture looks flat, the light gives no volume | Normal or relief too weak | Raise `normal` and `relief`, lower `height` |
+| Dark or bright rims around objects | Maps are misaligned | Regenerate that map. As a stopgap lower `shadows` and `relief` |
+| Object edges stretch as the pointer moves | The depth map is wrong at the edges | Lower `parallax` (around 0.004 is barely visible) |
+| The fixtures light the whole picture too much | Emitter lights too strong | Lower `emitLight`; `glow` can stay |
+| The whole image glows or washes out | The emission map is not black enough | Run the cleanup again with a higher `EMI_CUT` |
+| The light barely shows however it is set | The base level is too bright | Lower `exposure` and `ambient` |
+| The page is black | It was opened by double-click, or the browser has no WebGL2 | Open it through a static server; use Chrome or Safari |
 
-## 自动化钩子
+## Automation hooks
 
-给脚本和浏览器工具用的全局函数：
+Globals for scripts and browser tools:
 
-- `window.__loaded`：贴图加载完后变成数组
-- `__state()`：返回 `{ W, H, HDR, flash, lights, loaded, light, P }`，`P` 是当前全部参数，`lights` 是识别出的光源
-- `set(名字, 值)`：改一个参数并刷新面板
-- `window.__manual = true`（要在页面加载前设）：停掉自动渲染循环
-- `__tick(n, dt)`：手动推进 n 帧，每帧 dt 秒。截图和逐帧录屏靠它保证确定性
-- `__rec.flashAt(x)`：立刻打一次闪电，x 是方向（-0.4 到 0.4）；`__rec.hold()`：不再自动打闪电
+- `window.__loaded`: becomes an array once the maps have loaded
+- `__state()`: returns `{ W, H, HDR, flash, lights, loaded, light, P }`. `P` holds every current setting, `lights` the detected emitters
+- `set(name, value)`: change one setting and refresh the panel
+- `window.__manual = true` (set before the page loads): stops the automatic render loop
+- `__tick(n, dt)`: advance n frames of dt seconds each. Screenshots and frame-by-frame recording rely on it for determinism
+- `__rec.flashAt(x)`: fire lightning now, x is its direction (-0.4 to 0.4). `__rec.hold()`: no more automatic lightning
+- Panel rows carry `data-k="<setting>"` and thumbnails `data-k="alb|dep|nrm|rgh|mtl|emi|mot"`, so scripts can find controls without depending on the interface language
 
-读用户调好的参数：在页面上执行 `JSON.stringify(__state().P)`，或者让用户点「导出参数」。
+To read the settings a user tuned: run `JSON.stringify(__state().P)` on the page, or ask them to click "Export settings".
 
-## 想改代码时
+## Changing the code
 
-页面里着色器分三步：场景着色（写进浮点帧缓冲）→ 提取高光并模糊（泛光）→ 合成（景深、泛光、光柱、雨、色调映射、暗角）。面板由文件开头的 `UI` 数组生成，改标签文字或加参数从那里入手。想把界面换成别的语言，翻译 `UI`、`VIEWS` 和 HTML 里的几处文字即可。
+The page shades in three passes: scene shading into a float framebuffer, bright-pass and blur for bloom, then a composite (depth of field, bloom, light shafts, rain, tone mapping, vignette). The panel is generated from the `UI` array near the top of the script; start there to add a setting. All interface text is in the `TXT` table, one block per language, so adding a language means adding a block.

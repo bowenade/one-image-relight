@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="zh">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>一张图实时打光</title>
+<title>One-image relight</title>
 <link rel="icon" href="data:,">
 <style>
 :root{--bg:#0b0c0e;--pn:rgba(18,19,22,.82);--ln:rgba(255,255,255,.08);--tx:#e9e9ea;--mu:#8d9097;--ac:#ffcb8a}
@@ -36,6 +36,7 @@ button.chip:hover{color:#fff}
 .row label{position:relative;color:#b9bcc2;pointer-events:none}
 .row .val{position:relative;font:600 11px/1 ui-monospace,Menlo,monospace;color:#fff;pointer-events:none}
 .row select{position:relative;background:transparent;border:0;color:#fff;font:600 12px/1 inherit;text-align:right;direction:rtl;outline:0;cursor:pointer;max-width:150px}
+.row label{white-space:nowrap}
 .row select option{direction:ltr;background:#1b1c20}
 .row input[type=color]{position:relative;appearance:none;-webkit-appearance:none;width:16px;height:16px;border:1px solid rgba(255,255,255,.35);border-radius:4px;padding:0;background:none;cursor:pointer;margin-left:7px}
 .row input[type=color]::-webkit-color-swatch-wrapper{padding:0}
@@ -51,46 +52,47 @@ button.chip:hover{color:#fff}
 #cross.pin{border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 3px rgba(0,0,0,.8)}
 #drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);z-index:9;font-size:18px;border:2px dashed rgba(255,255,255,.5);pointer-events:none}
 #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:30px;text-align:center;font-size:15px;z-index:20;background:#0b0c0e}
-@media (max-width:760px){#panel{width:230px}#panel.min{width:auto}#bLoad,#bSave{display:none}#thumbs{right:12px;overflow:auto}.th{flex:0 0 48px;height:28px}}
+@media (max-width:760px){#panel{width:230px}#panel.min{width:auto}#bLoad,#bSave{display:none}#top{flex-wrap:wrap;max-width:calc(100% - 150px)}#ttl{display:inline-block;max-width:44vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;vertical-align:bottom}#thumbs{right:12px;overflow:auto}.th{flex:0 0 48px;height:28px}}
 </style>
 </head>
 <body>
 <canvas id="gl"></canvas>
 <div id="cross"></div>
 <div id="top">
-  <div class="chip"><span class="dot"></span><span id="ttl">一张图实时打光</span></div>
-  <button class="chip" id="bLoad">载入贴图</button>
-  <button class="chip" id="bReset">恢复默认</button>
-  <button class="chip" id="bSave" title="把现在的参数存成 config.json">导出参数</button>
+  <div class="chip"><span class="dot"></span><span id="ttl">One-image relight</span></div>
+  <button class="chip" id="bLoad" data-i="load">Load maps</button>
+  <button class="chip" id="bReset" data-i="reset">Reset</button>
+  <button class="chip" id="bSave" data-i="save" data-it="saveTip">Export settings</button>
+  <button class="chip" id="bLang" title="Language / 语言">中文</button>
 </div>
-<div id="hint">移动鼠标打光，点击固定，滚轮调高度，可拖入 7 张贴图</div>
+<div id="hint"></div>
 <div id="thumbs"></div>
-<aside id="panel"><div id="ph"><b>氛围调光台</b><span><span class="ib" id="bMin" title="收起">−</span></span></div><div id="rows"></div></aside>
-<div id="drop">松手载入贴图（按文件名认：albedo depth normal roughness metallic emission motion）</div>
+<aside id="panel"><div id="ph"><b data-i="panel">Lighting desk</b><span><span class="ib" id="bMin" data-it="collapse" title="Collapse">−</span></span></div><div id="rows"></div></aside>
+<div id="drop" data-i="drop"></div>
 <div id="err"></div>
 <input type="file" id="file" multiple accept="image/*" hidden>
 
 <script>
 'use strict';
 /* ---------------------------------------------------------------
-   一张 2D 图 + 7 张对齐贴图（反照率 深度 法线 粗糙度 金属度 自发光 摆动遮罩）
-   在一个铺满屏幕的平面上做延迟着色。没有任何 3D 网格。
+   One 2D image + 7 aligned maps (albedo, depth, normal, roughness, metallic,
+   emission, motion mask), deferred-shaded on a fullscreen quad. No 3D mesh.
 ---------------------------------------------------------------- */
 const MAPS = {
-  alb:  {url:'maps/albedo.jpg',    tag:'ALB', name:'反照率',  keys:['albedo','alb','basecolor','base_color','color','diffuse'], def:[128,128,128]},
-  dep:  {url:'maps/depth.png',     tag:'DEP', name:'深度',    keys:['depth','dep','disp','height'],                def:[128,128,128]},
-  nrm:  {url:'maps/normal.png',    tag:'NRM', name:'法线',    keys:['normal','nrm','nor'],                         def:[128,128,255]},
-  rgh:  {url:'maps/roughness.jpg', tag:'RGH', name:'粗糙度',  keys:['rough','rgh'],                                def:[180,180,180]},
-  mtl:  {url:'maps/metallic.jpg',  tag:'MTL', name:'金属度',  keys:['metal','mtl'],                                def:[0,0,0]},
-  emi:  {url:'maps/emission.jpg',  tag:'EMI', name:'自发光',  keys:['emis','emi','glow','elm'],                    def:[0,0,0]},
-  mot:  {url:'maps/motion.jpg',    tag:'MOT', name:'摆动遮罩',keys:['motion','mot','sway','mask'],                 def:[0,0,0]},
-  orig: {url:'maps/base.jpg',      tag:'SRC', name:'原图',    keys:['base','orig','source','src','photo'],         def:[0,0,0]},
+  alb:  {url:'maps/albedo.jpg',    tag:'ALB', keys:['albedo','alb','basecolor','base_color','color','diffuse'], def:[128,128,128]},
+  dep:  {url:'maps/depth.png',     tag:'DEP', keys:['depth','dep','disp','height'],                def:[128,128,128]},
+  nrm:  {url:'maps/normal.png',    tag:'NRM', keys:['normal','nrm','nor'],                         def:[128,128,255]},
+  rgh:  {url:'maps/roughness.jpg', tag:'RGH', keys:['rough','rgh'],                                def:[180,180,180]},
+  mtl:  {url:'maps/metallic.jpg',  tag:'MTL', keys:['metal','mtl'],                                def:[0,0,0]},
+  emi:  {url:'maps/emission.jpg',  tag:'EMI', keys:['emis','emi','glow','elm'],                    def:[0,0,0]},
+  mot:  {url:'maps/motion.jpg',    tag:'MOT', keys:['motion','mot','sway','mask'],                 def:[0,0,0]},
+  orig: {url:'maps/base.jpg',      tag:'SRC', keys:['base','orig','source','src','photo'],         def:[0,0,0]},
 };
 const ORDER = ['alb','dep','nrm','rgh','mtl','emi','mot','orig'];
-const VIEWS = [['成片',0],['白模打光',8],['反照率',1],['深度',2],['法线',3],['粗糙度',4],['金属度',5],['自发光',6],['摆动遮罩',7],['原图',9]];
+const VIEWS = [['v.final',0],['v.clay',8],['v.alb',1],['v.dep',2],['v.nrm',3],['v.rgh',4],['v.mtl',5],['v.emi',6],['v.mot',7],['v.orig',9]];
 const VIEW_OF = {alb:1,dep:2,nrm:3,rgh:4,mtl:5,emi:6,mot:7,orig:9};
 
-// 通用默认值。每个场景自己的默认值写在 maps/config.json 里（页面上调好后点「导出参数」）
+// Generic defaults. Each scene keeps its own in maps/config.json (tune on the page, then click Export settings).
 const DEF = {
   view:0, behavior:'follow', color:'#ffcb8a', intensity:3.5, height:0.45, reach:0.38, soft:0.5, spot:0, cone:36,
   wet:0.1, rain:0, fog:0.1, fogTint:'#1d2a3d', god:0.15,
@@ -100,51 +102,109 @@ const DEF = {
 };
 const P = Object.assign({}, DEF);
 const UI = [
-  ['sec','画面'],
-  ['sel','view','视图',VIEWS],
-  ['sec','灯光'],
-  ['sel','behavior','行为',[['跟随鼠标','follow'],['自动巡游','orbit'],['雷暴闪电','storm'],['烛火摇曳','candle']]],
-  ['col','color','颜色'],
-  ['rng','intensity','强度',0,12,0.05,2],
-  ['rng','height','高度',0.02,1,0.01,2],
-  ['rng','reach','范围',0.05,1.5,0.01,2],
-  ['rng','soft','柔和',0,1,0.01,2],
-  ['seg','spot','聚光',['关','开']],
-  ['rng','cone','锥角',8,80,1,0,'°'],
-  ['sec','氛围'],
-  ['rng','wet','潮湿',0,1,0.01,2],
-  ['rng','rain','下雨',0,1,0.01,2],
-  ['rng','fog','远处起雾',0,1,0.01,2],
-  ['col','fogTint','雾色'],
-  ['rng','god','光柱',0,1,0.01,2],
-  ['sec','摆动遮罩'],
-  ['rng','swayAmp','幅度',0,0.01,0.0001,4],
-  ['rng','swaySpd','速度',0,4,0.05,2],
-  ['sec','镜头'],
-  ['rng','parallax','视差',0,0.1,0.001,3],
-  ['rng','focus','对焦面',0,1,0.01,2],
-  ['rng','dof','景深虚化',0,1,0.01,2],
-  ['rng','zoom','缩放',1,2,0.01,2],
-  ['seg','drift','自动漂移',['关','开']],
-  ['rng','exposure','曝光',-4,3,0.05,2],
-  ['rng','bloom','泛光',0,1.5,0.01,2],
-  ['rng','vignette','暗角',0,1,0.01,2],
-  ['sec','场景和贴图'],
-  ['rng','ambient','环境光',0,1.5,0.01,2],
-  ['rng','shadows','阴影',0,1,0.01,2],
-  ['rng','normal','法线强度',0,3,0.01,2],
-  ['rng','relief','起伏',0.05,1.5,0.01,2],
-  ['rng','glow','自发光',0,6,0.05,2],
-  ['rng','emitLight','灯具照明',0,3,0.01,2],
-  ['seg','depthColor','深度显示',['灰','彩']],
-  ['seg','flipX','法线 X',['正','反']],
-  ['seg','flipY','法线 Y',['正','反']],
+  ['sec','s.display'],
+  ['sel','view',VIEWS],
+  ['sec','s.light'],
+  ['sel','behavior',[['b.follow','follow'],['b.orbit','orbit'],['b.storm','storm'],['b.candle','candle']]],
+  ['col','color'],
+  ['rng','intensity',0,12,0.05,2],
+  ['rng','height',0.02,1,0.01,2],
+  ['rng','reach',0.05,1.5,0.01,2],
+  ['rng','soft',0,1,0.01,2],
+  ['seg','spot',['o.off','o.on']],
+  ['rng','cone',8,80,1,0,'°'],
+  ['sec','s.air'],
+  ['rng','wet',0,1,0.01,2],
+  ['rng','rain',0,1,0.01,2],
+  ['rng','fog',0,1,0.01,2],
+  ['col','fogTint'],
+  ['rng','god',0,1,0.01,2],
+  ['sec','s.sway'],
+  ['rng','swayAmp',0,0.01,0.0001,4],
+  ['rng','swaySpd',0,4,0.05,2],
+  ['sec','s.camera'],
+  ['rng','parallax',0,0.1,0.001,3],
+  ['rng','focus',0,1,0.01,2],
+  ['rng','dof',0,1,0.01,2],
+  ['rng','zoom',1,2,0.01,2],
+  ['seg','drift',['o.off','o.on']],
+  ['rng','exposure',-4,3,0.05,2],
+  ['rng','bloom',0,1.5,0.01,2],
+  ['rng','vignette',0,1,0.01,2],
+  ['sec','s.scene'],
+  ['rng','ambient',0,1.5,0.01,2],
+  ['rng','shadows',0,1,0.01,2],
+  ['rng','normal',0,3,0.01,2],
+  ['rng','relief',0.05,1.5,0.01,2],
+  ['rng','glow',0,6,0.05,2],
+  ['rng','emitLight',0,3,0.01,2],
+  ['seg','depthColor',['o.gray','o.color']],
+  ['seg','flipX',['o.keep','o.flip']],
+  ['seg','flipY',['o.keep','o.flip']],
 ];
+
+/* ---------------- Language ----------------
+   English by default. Order of precedence: ?lang=zh|en in the URL, the visitor's last choice,
+   "lang" in maps/config.json, then English. Panel rows are labelled by their parameter key. */
+const TXT = {
+  en: {
+    title:'One-image relight', load:'Load maps', reset:'Reset', save:'Export settings', saveTip:'Save the current settings as config.json',
+    panel:'Lighting desk', collapse:'Collapse', other:'中文',
+    drop:'Drop to load maps (matched by file name: albedo depth normal roughness metallic emission motion)',
+    'hint.mouse':'Move the mouse to light the scene. Click to pin, scroll to raise or lower the light, drop in 7 maps to load your own.',
+    'hint.touch':'Drag to move the light. Tap a thumbnail to see each map.',
+    'hint.saved':'Saved as config.json and copied to the clipboard. Put it in the maps folder to make these the defaults.',
+    nogl:'This browser has no WebGL2. Try Chrome or Safari.',
+    'v.final':'Final','v.clay':'Clay lighting','v.alb':'Albedo','v.dep':'Depth','v.nrm':'Normal','v.rgh':'Roughness','v.mtl':'Metallic','v.emi':'Emission','v.mot':'Motion mask','v.orig':'Source image',
+    's.display':'Display','s.light':'Light','s.air':'Atmosphere','s.sway':'Sway','s.camera':'Camera','s.scene':'Scene and maps',
+    'b.follow':'Follow pointer','b.orbit':'Auto orbit','b.storm':'Thunderstorm','b.candle':'Candle flicker',
+    'o.off':'Off','o.on':'On','o.gray':'Gray','o.color':'Color','o.keep':'Keep','o.flip':'Flip',
+    view:'View', behavior:'Behavior', color:'Color', intensity:'Intensity', height:'Height', reach:'Reach', soft:'Softness', spot:'Spotlight', cone:'Cone angle',
+    wet:'Wetness', rain:'Rain', fog:'Distance fog', fogTint:'Fog color', god:'Light shafts', swayAmp:'Amount', swaySpd:'Speed',
+    parallax:'Parallax', focus:'Focus plane', dof:'Depth of field', zoom:'Zoom', drift:'Auto drift', exposure:'Exposure', bloom:'Bloom', vignette:'Vignette',
+    ambient:'Ambient', shadows:'Shadows', normal:'Normal strength', relief:'Relief', glow:'Emission', emitLight:'Emitter light', depthColor:'Depth view', flipX:'Normal X', flipY:'Normal Y',
+  },
+  zh: {
+    title:'一张图实时打光', load:'载入贴图', reset:'恢复默认', save:'导出参数', saveTip:'把现在的参数存成 config.json',
+    panel:'氛围调光台', collapse:'收起', other:'EN',
+    drop:'松手载入贴图（按文件名认：albedo depth normal roughness metallic emission motion）',
+    'hint.mouse':'移动鼠标打光，点击固定，滚轮调高度，可拖入 7 张贴图',
+    'hint.touch':'手指拖动打光，底部可以看 7 张贴图',
+    'hint.saved':'参数已导出成 config.json（也复制到了剪贴板），放进 maps 文件夹就是这个场景的默认值',
+    nogl:'这个浏览器不支持 WebGL2，换 Chrome 或 Safari 试试',
+    'v.final':'成片','v.clay':'白模打光','v.alb':'反照率','v.dep':'深度','v.nrm':'法线','v.rgh':'粗糙度','v.mtl':'金属度','v.emi':'自发光','v.mot':'摆动遮罩','v.orig':'原图',
+    's.display':'画面','s.light':'灯光','s.air':'氛围','s.sway':'摆动遮罩','s.camera':'镜头','s.scene':'场景和贴图',
+    'b.follow':'跟随鼠标','b.orbit':'自动巡游','b.storm':'雷暴闪电','b.candle':'烛火摇曳',
+    'o.off':'关','o.on':'开','o.gray':'灰','o.color':'彩','o.keep':'正','o.flip':'反',
+    view:'视图', behavior:'行为', color:'颜色', intensity:'强度', height:'高度', reach:'范围', soft:'柔和', spot:'聚光', cone:'锥角',
+    wet:'潮湿', rain:'下雨', fog:'远处起雾', fogTint:'雾色', god:'光柱', swayAmp:'幅度', swaySpd:'速度',
+    parallax:'视差', focus:'对焦面', dof:'景深虚化', zoom:'缩放', drift:'自动漂移', exposure:'曝光', bloom:'泛光', vignette:'暗角',
+    ambient:'环境光', shadows:'阴影', normal:'法线强度', relief:'起伏', glow:'自发光', emitLight:'灯具照明', depthColor:'深度显示', flipX:'法线 X', flipY:'法线 Y',
+  },
+};
+const okLang = (v) => (v === 'zh' || v === 'en') ? v : null;
+let stored = null; try { stored = localStorage.getItem('oir.lang'); } catch (_) {}
+const langPicked = okLang(new URLSearchParams(location.search).get('lang')) || okLang(stored);
+let LANG = langPicked || 'en';
+let sceneTitle = null;          // string, or {en, zh}, from config.json
+let hintKey = matchMedia('(pointer:coarse)').matches ? 'hint.touch' : 'hint.mouse';
+const t = (k) => TXT[LANG][k] || TXT.en[k] || k;
+function titleText(){ if (!sceneTitle) return t('title'); return typeof sceneTitle === 'string' ? sceneTitle : (sceneTitle[LANG] || sceneTitle.en || sceneTitle.zh || t('title')); }
+function setHint(k){ hintKey = k; document.getElementById('hint').textContent = t(k); }
+function applyLang(){
+  document.documentElement.lang = LANG;
+  document.querySelectorAll('[data-i]').forEach((e) => { e.textContent = t(e.dataset.i); });
+  document.querySelectorAll('[data-it]').forEach((e) => { e.title = t(e.dataset.it); });
+  document.getElementById('bLang').textContent = t('other');
+  document.getElementById('ttl').textContent = document.title = titleText();
+  setHint(hintKey);
+}
+function setLang(l, remember){ LANG = l; if (remember) { try { localStorage.setItem('oir.lang', l); } catch (_) {} } applyLang(); }
 
 /* ---------------- WebGL ---------------- */
 const cv = document.getElementById('gl');
 const gl = cv.getContext('webgl2', {antialias:false, alpha:false, powerPreference:'high-performance'});
-if (!gl) { const e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = '这个浏览器不支持 WebGL2，换 Chrome 或 Safari 试试'; throw new Error('no webgl2'); }
+if (!gl) { const e = document.getElementById('err'); e.style.display = 'flex'; e.textContent = t('nogl'); throw new Error('no webgl2'); }
 const HDR = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
 
 const VS = `#version 300 es
@@ -169,7 +229,7 @@ uniform int uELn; uniform vec4 uELp[6]; uniform vec3 uELc[6];
 const float PI=3.14159265;
 
 float dep(vec2 uv){ return textureLod(tDep,uv,0.).r; }
-// 灯底下的深度取模糊一点的，鼠标划过物体边缘时灯不会突然跳到后面去
+// Depth under the light is read blurred, so the light does not jump backward when the pointer crosses an object's edge
 float depSoft(vec2 uv){ return max(textureLod(tDep,uv,0.).r,textureLod(tDep,uv,4.5).r); }
 vec3 lin(vec3 c){ return pow(c,vec3(2.2)); }
 float hash(vec2 p){ p=fract(p*vec2(123.34,456.21)); p+=dot(p,p+45.32); return fract(p.x*p.y); }
@@ -186,7 +246,7 @@ vec3 turbo(float x){
   x=clamp(x,0.,1.); vec4 v4=vec4(1.,x,x*x,x*x*x); vec2 v2=v4.zw*v4.z;
   return vec3(dot(v4,kR)+dot(v2,kR2),dot(v4,kG)+dot(v2,kG2),dot(v4,kB)+dot(v2,kB2));
 }
-// 沿着「这个像素到灯」的连线在深度图上走几步，被更靠前的东西挡住就是阴影
+// March a few steps along the line from this pixel to the light through the depth map; anything nearer on the way is a shadow
 float shadowTo(vec3 P,vec3 Lp,int steps,float jit){
   vec3 dv=Lp-P; float occ=0.;
   float thick=.16*uRelief+.03, soft=mix(.006,.06,uSoft);
@@ -216,11 +276,11 @@ float falloff(float dist,float r){ float x=dist/r; float w=clamp(1.-x*x,0.,1.); 
 
 void main(){
   vec2 uv=(vUv-.5)*uFit/uZoom+.5;
-  // 视差：近的东西跟着镜头多挪一点
+  // Parallax: near things shift more with the camera
   vec2 pu=uv;
   for(int i=0;i<4;i++) pu=uv+uCam*(dep(pu)-uFocus)*uParallax;
   uv=pu;
-  // 摆动：只挪遮罩里是白的像素（叶子）
+  // Sway: only move pixels that are white in the motion mask (leaves)
   float ph=uTime*uSwaySpd;
   float gust=.55+.45*sin(ph*.31+uv.x*3.+sin(ph*.17)*2.);
   vec2 sw=vec2(sin(ph+uv.y*9.+noise(uv*6.)*6.283), .5*cos(ph*.8+uv.x*11.))
@@ -231,7 +291,7 @@ void main(){
   vec3 alb=lin(texture(tAlb,uv).rgb);
   float d=dep(uv);
   vec3 nt=texture(tNrm,uv).rgb*2.-1.; nt.y*=uNrmFlipY; nt.x*=uNrmFlipX;
-  if(uHasNrm<.5){ // 没有法线贴图时，用深度图的坡度凑一张
+  if(uHasNrm<.5){ // No normal map: derive one from the slope of the depth map
     vec2 e=2./vec2(textureSize(tDep,0));
     float gx=dep(uv+vec2(e.x,0.))-dep(uv-vec2(e.x,0.)), gy=dep(uv+vec2(0.,e.y))-dep(uv-vec2(0.,e.y));
     nt=normalize(vec3(-gx*uRelief*1.6/(2.*e.x*uAspect),-gy*uRelief*1.6/(2.*e.y),1.));
@@ -257,7 +317,7 @@ void main(){
   float jit=fract(ign(gl_FragCoord.xy)+uFrame*.61803);
   float sky=smoothstep(.07,.015,d);
 
-  // 潮湿：朝上的面变滑变暗，水坑里法线抹平
+  // Wetness: upward-facing surfaces get smoother and darker, normals flatten in puddles
   float up=smoothstep(.4,.8,N.y);
   float pud=0.;
   if(uWet>0.){
@@ -278,7 +338,7 @@ void main(){
     N=normalize(mix(N,flatN,pud*.9));
   }
 
-  // 简单的缝隙变暗
+  // Cheap darkening of creases
   vec2 tx=1./vec2(textureSize(tDep,0));
   float ao=0.;
   for(int i=0;i<6;i++){ float a=float(i)*1.047+jit*6.283; vec2 of=vec2(cos(a),sin(a))*tx*(6.+float(i)*5.);
@@ -289,7 +349,7 @@ void main(){
   vec3 col=alb*amb*(1.-mtl*.6);
   col+=lin(texture(tAlb,uv).rgb)*sky*(uAmbient*1.2+uFlash*1.0)*vec3(.7,.82,1.);
 
-  // 主灯：位置是鼠标底下那块表面再往镜头方向抬一点
+  // Key light: sits on the surface under the pointer, lifted a little toward the camera
   vec3 Lp=vec3((uLPos.x-.5)*uAspect,uLPos.y-.5,depSoft(uLPos.xy)*uRelief*1.6+uLPos.z);
   vec3 Lv=Lp-P; float dist=length(Lv); vec3 L=Lv/dist;
   float att=falloff(dist,uReach*2.4);
@@ -300,7 +360,7 @@ void main(){
     vec3 c=brdf(N,V,L,alb,rgh,mtl,uSoft*.9)*uLCol*att*sh*PI;
     col+=c; lit=att*sh;
   }
-  // 自发光贴图里最亮的几块，自动当成小灯
+  // The brightest blobs of the emission map become small lights
   for(int i=0;i<6;i++){ if(i>=uELn) break;
     vec3 Ep=vec3((uELp[i].x-.5)*uAspect,uELp[i].y-.5,uELp[i].z*uRelief*1.6+.04);
     vec3 Ev=Ep-P; float ed=length(Ev); float ea=falloff(ed,uELp[i].w);
@@ -308,14 +368,14 @@ void main(){
     float es=mix(1.,shadowTo(P+N*.006+vec3(0.,0.,.012*uRelief),Ep,8,jit),uShadow*.85);
     col+=brdf(N,V,Ev/ed,alb,rgh,mtl,.45)*uELc[i]*ea*es*PI*uEmitLight;
   }
-  // 闪电：一盏从屋顶斜着打下来的大灯
+  // Lightning: one big light slanting down from above
   if(uFlash>0.){
     vec3 Fp=P+uFlashDir*.7;
     float fs=mix(1.,shadowTo(P+N*.006+vec3(0.,0.,.012*uRelief),Fp,12,jit),uShadow);
     col+=brdf(N,V,uFlashDir,alb,rgh,mtl,.35)*vec3(.46,.66,1.)*uFlash*.62*fs*PI;
     col+=alb*uFlash*.07*vec3(.46,.66,1.);
   }
-  // 湿地面上灯的倒影：往上找自发光，拉成一条竖的光
+  // Reflections of emitters on wet ground: look upward for emission and stretch it into a vertical streak
   float wr=max(pud,uWet*up*.35)*(1.-rgh*.7);
   if(wr>.01){ vec3 rf=vec3(0.);
     for(int i=1;i<=8;i++){ float k=(float(i)-jit)/8.;
@@ -325,7 +385,7 @@ void main(){
 
   col+=emi*uGlow*(uView==8?.6:1.);
 
-  // 越远越融进雾里，灯附近的雾会亮
+  // Far things fade into fog; fog near the light glows
   float fz=pow(1.-d,1.5), fg=1.-exp(-uFog*4.5*fz);
   vec3 fcol=uFogTint*(uAmbient*2.5+.03+uFlash*1.4)+uLCol*.06*exp(-length(P.xy-Lp.xy)*2.5/max(uReach,.05));
   col=mix(col,fcol,fg);
@@ -369,7 +429,7 @@ void main(){
   if(uPost==0){ o=vec4(s.rgb,1.); return; }
   float d=s.a, jit=ign(gl_FragCoord.xy);
   vec3 col=s.rgb;
-  // 景深：离对焦面越远，取样的圆越大
+  // Depth of field: the farther from the focus plane, the larger the sampling disc
   if(uDof>0.){
     float coc=abs(d-uFocus)*uDof*.035;
     vec3 acc=col; float ws=1.;
@@ -383,7 +443,7 @@ void main(){
     col=acc/ws;
   }
   col=col*uExp+texture(tBloom,vUv).rgb*uBloom;
-  // 光柱：从这个像素往灯走，路上没被更近的东西挡住的地方算亮
+  // Light shafts: walk from this pixel toward the light and count the steps not blocked by nearer geometry
   vec2 dv=uLScr-vUv; float ld=length(dv*vec2(uCAspect,1.));
   if(uGod>0.){
     float acc=0., w=1.;
@@ -393,7 +453,7 @@ void main(){
     acc/=18.;
     col+=uLCol*acc*exp(-ld*1.6/max(uReach,.05))*uGod*.22*uExp;
   }
-  // 雨：三层细线，离镜头近的那层会被更近的物体挡住
+  // Rain: three layers of streaks, each hidden behind objects nearer than that layer
   if(uRain>0.){
     float lum=dot(uLCol,vec3(.3,.6,.1));
     float rr=0.;
@@ -419,10 +479,10 @@ void main(){
 }`;
 
 function compile(type, src){ const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
-  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const m = gl.getShaderInfoLog(s); console.error(m); throw new Error('着色器编译失败: ' + m); } return s; }
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const m = gl.getShaderInfoLog(s); console.error(m); throw new Error('shader compile failed: ' + m); } return s; }
 function program(fs){ const p = gl.createProgram(); gl.attachShader(p, compile(gl.VERTEX_SHADER, VS)); gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fs));
   gl.bindAttribLocation(p, 0, 'p'); gl.linkProgram(p);
-  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('链接失败: ' + gl.getProgramInfoLog(p));
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw new Error('program link failed: ' + gl.getProgramInfoLog(p));
   const u = {}; const n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
   for (let i = 0; i < n; i++) { const info = gl.getActiveUniform(p, i); const name = info.name.replace(/\[0\]$/, ''); u[name] = gl.getUniformLocation(p, info.name); }
   return {p, u}; }
@@ -435,7 +495,7 @@ const vb = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, vb);
 gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
 gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
 
-/* ---------------- 贴图 ---------------- */
+/* ---------------- Maps ---------------- */
 const tex = {}, img = {};
 let imgAspect = 16/9;
 function mkTex(k, src, w, h){
@@ -451,7 +511,7 @@ function mkTex(k, src, w, h){
 }
 for (const k of ORDER) mkTex(k, new Uint8Array([...MAPS[k].def, 255]), 1, 1);
 
-// 给 CPU 用的小图：查灯底下有多深，找自发光里的亮块
+// Small copies for the CPU: look up depth under the light, find bright blobs in the emission map
 const CW = 192, CH = 108;
 const small = document.createElement('canvas'); small.width = CW; small.height = CH;
 const sctx = small.getContext('2d', {willReadFrequently:true});
@@ -471,7 +531,7 @@ function findEmitters(){
       for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) { const nx = x+dx, ny = y+dy; if (nx<0||ny<0||nx>=CW||ny>=CH) continue; const j = ny*CW+nx; if (!seen[j] && lum(j) >= 0.3) { seen[j] = 1; st.push(j); } } }
     blobs.push(b);
   }
-  // 挨得近的小亮点（比如一串小灯泡）合成一盏
+  // Merge small bright dots that sit close together (a string of bulbs) into one light
   blobs.sort((a, b) => b.w - a.w);
   const merged = [];
   for (const b of blobs) {
@@ -498,7 +558,7 @@ function loadUrl(k, url){ return new Promise((res) => { const im = new Image(); 
 function classify(name){ const n = name.toLowerCase(); for (const k of ORDER) if (MAPS[k].keys.some((s) => n.includes(s))) return k; return null; }
 function loadFiles(files){ for (const f of files) { if (!f.type.startsWith('image/')) continue; const k = classify(f.name) || 'alb'; loadUrl(k, URL.createObjectURL(f)); } }
 
-/* ---------------- 帧缓冲 ---------------- */
+/* ---------------- Framebuffers ---------------- */
 function mkFbo(w, h){
   const t = gl.createTexture(); gl.activeTexture(gl.TEXTURE15); gl.bindTexture(gl.TEXTURE_2D, t);
   if (HDR) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
@@ -519,12 +579,12 @@ function resize(){
   fScene = mkFbo(w, h); fA = mkFbo(Math.max(2, w>>2), Math.max(2, h>>2)); fB = mkFbo(fA.w, fA.h);
 }
 
-/* ---------------- 交互 ---------------- */
+/* ---------------- Input ---------------- */
 const mouse = {x:.62, y:.55, seen:false, t:0};
 const light = {u:.62, v:.55}, cam = {x:0, y:0};
 let pinned = false, flash = 0, flashT = -9, nextFlash = 2.5, flashX = .2;
 const cross = document.getElementById('cross');
-// 横屏时整张图完整显示在面板左边（上下或左右留黑边），竖屏时铺满裁切
+// Landscape: the whole image is shown to the left of the panel (letterboxed). Portrait: fill and crop.
 function layout(){
   const side = (innerWidth >= 900 && !document.body.classList.contains('wide')) ? 286 : 0;
   const aw = innerWidth - side, ah = innerHeight;
@@ -533,14 +593,13 @@ function layout(){
   cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.style.left = ((aw-w)/2) + 'px'; cv.style.top = ((ah-h)/2) + 'px';
 }
 window.addEventListener('resize', layout);
-if (matchMedia('(pointer:coarse)').matches) document.getElementById('hint').textContent = '手指拖动打光，底部可以看 7 张贴图';
 function fit(){ const ca = cv.clientWidth/cv.clientHeight; return [Math.min(1, ca/imgAspect), Math.min(1, imgAspect/ca)]; }
 function scr2uv(x, y){ const f = fit(); return [(x-.5)*f[0]/P.zoom+.5, (y-.5)*f[1]/P.zoom+.5]; }
 function uv2scr(u, v){ const f = fit(); return [(u-.5)*P.zoom/f[0]+.5, (v-.5)*P.zoom/f[1]+.5]; }
 function onMove(e){ const r = cv.getBoundingClientRect(); mouse.x = (e.clientX-r.left)/r.width; mouse.y = 1-(e.clientY-r.top)/r.height; mouse.seen = true; mouse.t = performance.now(); }
 cv.addEventListener('pointermove', onMove);
 cv.addEventListener('pointerdown', (e) => { onMove(e);
-  // 触屏：手指拖到哪灯跟到哪，不做「点击固定」，否则一按下就定住拖不动
+  // Touch: the light follows the finger and never pins, otherwise the first touch would freeze it
   if (e.pointerType === 'touch') { if (P.behavior === 'orbit') set('behavior', 'follow'); pinned = false; cross.classList.remove('pin'); return; }
   if (P.behavior === 'orbit') { set('behavior', 'follow'); pinned = false; } else { pinned = !pinned; if (pinned) { const q = scr2uv(mouse.x, mouse.y); light.u = q[0]; light.v = q[1]; } } cross.classList.toggle('pin', pinned); });
 cv.addEventListener('wheel', (e) => { e.preventDefault(); set('height', Math.min(1, Math.max(.02, P.height - e.deltaY*0.0008))); }, {passive:false});
@@ -555,25 +614,26 @@ fileIn.onchange = () => { loadFiles(fileIn.files); fileIn.value = ''; };
 document.getElementById('bReset').onclick = () => { for (const k in DEF) set(k, DEF[k]); pinned = false; cross.classList.remove('pin'); };
 document.getElementById('bSave').onclick = () => {
   const d = {}; for (const k in P) if (k !== 'view') d[k] = P[k];
-  const txt = JSON.stringify({title: document.getElementById('ttl').textContent, defaults: d}, null, 1);
+  const txt = JSON.stringify({title: sceneTitle || t('title'), lang: LANG, defaults: d}, null, 1);
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], {type:'application/json'})); a.download = 'config.json'; a.click();
   if (navigator.clipboard) navigator.clipboard.writeText(txt).catch(() => {});
-  document.getElementById('hint').textContent = '参数已导出成 config.json（也复制到了剪贴板），放进 maps 文件夹就是这个场景的默认值';
+  setHint('hint.saved');
 };
+document.getElementById('bLang').onclick = () => setLang(LANG === 'en' ? 'zh' : 'en', true);
 document.getElementById('bMin').onclick = () => { const m = document.getElementById('panel').classList.toggle('min'); document.body.classList.toggle('wide', m); layout(); };
 
-/* ---------------- 面板 ---------------- */
+/* ---------------- Panel ---------------- */
 const refresh = {};
 function set(k, v){ P[k] = v; if (refresh[k]) refresh[k](); }
 function hex2lin(h){ const n = parseInt(h.slice(1), 16); return [(n>>16&255)/255, (n>>8&255)/255, (n&255)/255].map((c) => Math.pow(c, 2.2)); }
 (function build(){
   const box = document.getElementById('rows');
   for (const c of UI) {
-    const [type, k, label] = c;
-    if (type === 'sec') { const d = document.createElement('div'); d.className = 'sec'; d.textContent = k; box.appendChild(d); continue; }
-    const row = document.createElement('div'); row.className = 'row'; const lb = document.createElement('label'); lb.textContent = label;
+    const [type, k] = c;
+    if (type === 'sec') { const d = document.createElement('div'); d.className = 'sec'; d.dataset.i = k; box.appendChild(d); continue; }
+    const row = document.createElement('div'); row.className = 'row'; row.dataset.k = k; const lb = document.createElement('label'); lb.dataset.i = k;
     if (type === 'rng') {
-      const [, , , min, max, step, dig, unit] = c; row.classList.add('rng');
+      const [, , min, max, step, dig, unit] = c; row.classList.add('rng');
       const fill = document.createElement('div'); fill.className = 'fill'; const val = document.createElement('span'); val.className = 'val';
       row.append(fill, lb, val);
       refresh[k] = () => { fill.style.width = ((P[k]-min)/(max-min)*100) + '%'; val.textContent = P[k].toFixed(dig) + (unit || ''); };
@@ -584,7 +644,7 @@ function hex2lin(h){ const n = parseInt(h.slice(1), 16); return [(n>>16&255)/255
       row.addEventListener('pointerup', () => { down = false; }); row.addEventListener('pointercancel', () => { down = false; });
       row.addEventListener('dblclick', () => set(k, DEF[k]));
     } else if (type === 'sel') {
-      const sel = document.createElement('select'); for (const [t, v] of c[3]) { const o = document.createElement('option'); o.textContent = t; o.value = v; sel.appendChild(o); }
+      const sel = document.createElement('select'); for (const [id, v] of c[2]) { const o = document.createElement('option'); o.dataset.i = id; o.value = v; sel.appendChild(o); }
       sel.onchange = () => set(k, typeof DEF[k] === 'number' ? +sel.value : sel.value);
       row.append(lb, sel); refresh[k] = () => { sel.value = P[k]; if (k === 'view') markThumb(); };
     } else if (type === 'col') {
@@ -593,21 +653,22 @@ function hex2lin(h){ const n = parseInt(h.slice(1), 16); return [(n>>16&255)/255
       refresh[k] = () => { inp.value = P[k]; val.textContent = P[k]; };
     } else if (type === 'seg') {
       const seg = document.createElement('span'); seg.className = 'seg';
-      c[3].forEach((t, i) => { const b = document.createElement('i'); b.textContent = t; b.onclick = () => set(k, i); seg.appendChild(b); });
+      c[2].forEach((id, i) => { const b = document.createElement('i'); b.dataset.i = id; b.onclick = () => set(k, i); seg.appendChild(b); });
       row.append(lb, seg); refresh[k] = () => [...seg.children].forEach((b, i) => b.classList.toggle('on', P[k] === i));
     }
     box.appendChild(row);
   }
   const ths = document.getElementById('thumbs');
-  const mk = (k, tag, view) => { const d = document.createElement('div'); d.className = 'th'; d.dataset.k = k; d.dataset.v = view; d.innerHTML = '<span>' + tag + '</span>'; d.onclick = () => set('view', P.view === view ? 0 : view); ths.appendChild(d); };
+  const mk = (k, tag, view) => { const d = document.createElement('div'); d.className = 'th'; d.dataset.k = k; d.dataset.v = view; d.dataset.it = 'v.' + k; d.innerHTML = '<span>' + tag + '</span>'; d.onclick = () => set('view', P.view === view ? 0 : view); ths.appendChild(d); };
   for (const k of ORDER.slice(0, 7)) mk(k, MAPS[k].tag, VIEW_OF[k]);
+  applyLang();
   for (const k in refresh) refresh[k]();
   if (innerWidth < 900) { document.getElementById('panel').classList.add('min'); document.body.classList.add('wide'); }
   layout();
 })();
 function markThumb(){ document.querySelectorAll('.th').forEach((d) => d.classList.toggle('on', +d.dataset.v === P.view)); }
 
-/* ---------------- 每帧 ---------------- */
+/* ---------------- Per frame ---------------- */
 function bindMaps(u){ ['tAlb','tDep','tNrm','tRgh','tMtl','tEmi','tMot','tOrig'].forEach((n, i) => gl.uniform1i(u[n], i)); }
 function draw(prog, target, w, h){ gl.bindFramebuffer(gl.FRAMEBUFFER, target); gl.viewport(0, 0, w, h); gl.drawArrays(gl.TRIANGLES, 0, 3); }
 let last = performance.now(), T = 0, frameNo = 0;
@@ -615,7 +676,7 @@ function frame(now){ if (!window.__manual) tick(Math.min(.05, (now-last)/1000));
 function tick(dt){
   T += dt;
   resize();
-  // 灯的目标位置
+  // Where the light wants to be
   let tu, tv, inten = P.intensity;
   const idle = !mouse.seen;
   if (P.behavior === 'orbit' || (idle && !pinned)) { tu = .5 + .33*Math.sin(T*.42); tv = .5 + .22*Math.sin(T*.63+1.2); }
@@ -623,11 +684,11 @@ function tick(dt){
   if (!pinned || P.behavior === 'orbit') { const k = 1 - Math.exp(-dt*14); light.u += (tu-light.u)*k; light.v += (tv-light.v)*k; }
   let lu = light.u, lv = light.v;
   if (P.behavior === 'candle') { const n = Math.sin(T*13.1)*.5 + Math.sin(T*7.3+1.7)*.3 + Math.sin(T*23.7)*.2; inten *= .82 + .18*n; lu += Math.sin(T*9.1)*.003; lv += Math.sin(T*11.3)*.004; }
-  // 闪电
+  // Lightning
   if (P.behavior === 'storm') { if (T > nextFlash) { flashT = T; nextFlash = T + 2.2 + Math.random()*4.5; flashX = Math.random()*.8-.4; }
     const a = T-flashT; flash = a < 0 ? 0 : 3.2*Math.exp(-a*10) + (a > .16 ? 2.2*Math.exp(-(a-.16)*13) : 0) + (a > .34 ? 1.1*Math.exp(-(a-.34)*7) : 0); if (flash < .01) flash = 0; }
   else flash = 0;
-  // 镜头
+  // Camera
   let cx, cy;
   if (P.drift || idle) { cx = Math.sin(T*.35)*.8; cy = Math.sin(T*.27+.9)*.5; } else { cx = (mouse.x-.5)*2; cy = (mouse.y-.5)*2; }
   const ck = 1 - Math.exp(-dt*5); cam.x += (cx-cam.x)*ck; cam.y += (cy-cam.y)*ck;
@@ -673,12 +734,14 @@ function tick(dt){
 window.__tick = (n, dt) => { for (let i = 0; i < n; i++) tick(dt || 1/60); };
 window.__rec = { flashAt(x){ flashT = T; flashX = x; nextFlash = 1e9; }, hold(){ nextFlash = 1e9; } };
 window.__state = () => ({W, H, HDR, flash, lights:eLights, loaded:Object.keys(img), light, P});
-// 先读这个场景自己的标题和默认参数，再读贴图；缺哪张贴图就用占位值，缺反照率就拿原图顶上
+// Read the scene's own title, language and defaults first, then the maps. A missing map keeps its placeholder; a missing albedo falls back to the source image.
 (async function boot(){
   try {
     const r = await fetch('maps/config.json', {cache:'no-store'});
     if (r.ok) { const c = await r.json();
-      if (c.title) { document.getElementById('ttl').textContent = c.title; document.title = c.title; }
+      if (c.title) sceneTitle = c.title;
+      if (!langPicked && okLang(c.lang)) LANG = c.lang;
+      applyLang();
       for (const k in (c.defaults || {})) if (k in DEF) { DEF[k] = c.defaults[k]; set(k, c.defaults[k]); } }
   } catch (_) {}
   const ok = await Promise.all(ORDER.map((k) => loadUrl(k, MAPS[k].url)));
