@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: relight-own-photo
+expected_outcome: |
+  A static folder with the viewer's index.html and a maps/ folder holding base, albedo, depth and
+  normal images (plus whichever of roughness, metallic, emission, motion the scene needs) and a
+  config.json with a title. The maps are the same size and aligned with the base image. The reply
+  says how to open the page through a static server, how to use it, how many images were generated,
+  and names any map that came out flawed.

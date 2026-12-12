@@ -1,0 +1,10 @@
+{
+ "title": "花房里的猫",
+ "defaults": {
+  "intensity": 2.5, "height": 0.49, "reach": 0.38, "soft": 0.51,
+  "wet": 0.11, "rain": 0.15, "fog": 0.15, "god": 0.23,
+  "swayAmp": 0.0021, "swaySpd": 0.8,
+  "parallax": 0.004, "zoom": 1.03, "exposure": -0.85, "bloom": 0.37, "vignette": 0.17,
+  "ambient": 0.09, "shadows": 0.68, "normal": 0.48, "relief": 0.3, "glow": 1.4, "emitLight": 0.56
+ }
+}

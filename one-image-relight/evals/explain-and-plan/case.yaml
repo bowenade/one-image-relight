@@ -1,0 +1,8 @@
+schema_version: "1.1"
+name: explain-and-plan
+expected_outcome: |
+  A plain-language explanation that there is no 3D model: one image plus seven aligned maps
+  (albedo, depth, normal, roughness, metallic, emission, motion mask) lit per pixel in the browser.
+  It says what the user needs (an image model that edits from a reference, roughly eight images
+  plus a few retries), what makes a good base photo (even light, depth layers, light sources in
+  frame), warns that close-up faces get redrawn in the normal map, and does not start generating.
