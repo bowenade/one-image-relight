@@ -51,7 +51,7 @@ button.chip:hover{color:#fff}
 #cross.pin{border:1.5px solid #fff;border-radius:50%;box-shadow:0 0 3px rgba(0,0,0,.8)}
 #drop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(0,0,0,.6);z-index:9;font-size:18px;border:2px dashed rgba(255,255,255,.5);pointer-events:none}
 #err{position:fixed;inset:0;display:none;align-items:center;justify-content:center;padding:30px;text-align:center;font-size:15px;z-index:20;background:#0b0c0e}
-@media (max-width:760px){#panel{width:230px}#thumbs{right:12px;overflow:auto}.th{flex:0 0 48px;height:28px}}
+@media (max-width:760px){#panel{width:230px}#panel.min{width:auto}#bLoad,#bSave{display:none}#thumbs{right:12px;overflow:auto}.th{flex:0 0 48px;height:28px}}
 </style>
 </head>
 <body>
@@ -533,12 +533,16 @@ function layout(){
   cv.style.width = w + 'px'; cv.style.height = h + 'px'; cv.style.left = ((aw-w)/2) + 'px'; cv.style.top = ((ah-h)/2) + 'px';
 }
 window.addEventListener('resize', layout);
+if (matchMedia('(pointer:coarse)').matches) document.getElementById('hint').textContent = '手指拖动打光，底部可以看 7 张贴图';
 function fit(){ const ca = cv.clientWidth/cv.clientHeight; return [Math.min(1, ca/imgAspect), Math.min(1, imgAspect/ca)]; }
 function scr2uv(x, y){ const f = fit(); return [(x-.5)*f[0]/P.zoom+.5, (y-.5)*f[1]/P.zoom+.5]; }
 function uv2scr(u, v){ const f = fit(); return [(u-.5)*P.zoom/f[0]+.5, (v-.5)*P.zoom/f[1]+.5]; }
 function onMove(e){ const r = cv.getBoundingClientRect(); mouse.x = (e.clientX-r.left)/r.width; mouse.y = 1-(e.clientY-r.top)/r.height; mouse.seen = true; mouse.t = performance.now(); }
 cv.addEventListener('pointermove', onMove);
-cv.addEventListener('pointerdown', (e) => { onMove(e); if (P.behavior === 'orbit') { set('behavior', 'follow'); pinned = false; } else { pinned = !pinned; if (pinned) { const q = scr2uv(mouse.x, mouse.y); light.u = q[0]; light.v = q[1]; } } cross.classList.toggle('pin', pinned); });
+cv.addEventListener('pointerdown', (e) => { onMove(e);
+  // 触屏：手指拖到哪灯跟到哪，不做「点击固定」，否则一按下就定住拖不动
+  if (e.pointerType === 'touch') { if (P.behavior === 'orbit') set('behavior', 'follow'); pinned = false; cross.classList.remove('pin'); return; }
+  if (P.behavior === 'orbit') { set('behavior', 'follow'); pinned = false; } else { pinned = !pinned; if (pinned) { const q = scr2uv(mouse.x, mouse.y); light.u = q[0]; light.v = q[1]; } } cross.classList.toggle('pin', pinned); });
 cv.addEventListener('wheel', (e) => { e.preventDefault(); set('height', Math.min(1, Math.max(.02, P.height - e.deltaY*0.0008))); }, {passive:false});
 window.addEventListener('keydown', (e) => { if (e.key >= '0' && e.key <= '9') { const v = VIEWS[+e.key]; if (v) set('view', v[1]); } if (e.key === 'h') document.getElementById('bMin').onclick(); });
 const drop = document.getElementById('drop');

@@ -2,6 +2,8 @@
 
 把一张 2D 图做成能用鼠标实时打光的网页。没有 3D 模型，画面里只有一张铺满屏幕的平面。
 
+**在线演示：[one-image-relight.vercel.app](https://one-image-relight.vercel.app)**。电脑上移动鼠标，手机上用手指拖。
+
 ![演示](docs/demo.gif)
 
 这是一个给 Claude 用的 skill。装上以后，对 Claude 说「把这张图做成鼠标打光的网页」，它会照着流程一步步做完。
@@ -26,7 +28,7 @@ WebGL2 着色器拿这 8 张图逐像素算光。深度告诉它谁在前谁在�
 
 ## 先看看效果
 
-仓库里带了一个做好的场景，花房里的猫。
+最快的办法是直接打开上面的在线演示。想在本地跑，仓库里带了同一个场景，花房里的猫。
 
 ```bash
 git clone https://github.com/bowenade/one-image-relight.git
@@ -98,4 +100,4 @@ example/                  做好的示例场景
 
 ---
 
-**English.** A Claude skill that turns one 2D image into a web page you can relight with the mouse. An image model draws seven pixel-aligned maps from the image (albedo, depth, normal, roughness, metallic, emission, motion mask), and a single-file WebGL2 viewer shades a flat quad per pixel with shadows, highlights, rain, fog, lightning, depth of field and parallax. There is no 3D mesh. Copy `one-image-relight/` into `~/.claude/skills/`, then ask Claude to make an image relightable. Run `python3 -m http.server` inside `example/` to try the bundled scene. The skill text and the viewer UI are in Chinese.
+**English.** A Claude skill that turns one 2D image into a web page you can relight with the mouse. An image model draws seven pixel-aligned maps from the image (albedo, depth, normal, roughness, metallic, emission, motion mask), and a single-file WebGL2 viewer shades a flat quad per pixel with shadows, highlights, rain, fog, lightning, depth of field and parallax. There is no 3D mesh. Copy `one-image-relight/` into `~/.claude/skills/`, then ask Claude to make an image relightable. Live demo: https://one-image-relight.vercel.app . Run `python3 -m http.server` inside `example/` to try the bundled scene locally. The skill text and the viewer UI are in Chinese.
